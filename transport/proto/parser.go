@@ -1,0 +1,66 @@
+package proto
+
+import (
+	"encoding/binary"
+	"fmt"
+)
+
+// [type:1][id:64]
+func parseIF(buf []byte) (*Packet, error) {
+	if len(buf) != 65 {
+		return nil, fmt.Errorf("invalid packet size: %d/65", len(buf))
+	}
+
+	pkt := &Packet{
+		Type: buf[0],
+	}
+
+	copy(pkt.ID[:], buf[1:])
+	return pkt, nil
+}
+
+// [type:1][data length:4][data:n]
+func parseSDF(buf []byte) (*Packet, error) {
+	if len(buf) <= 5 {
+		return nil, fmt.Errorf("invalid packet size: %d/5+n", len(buf))
+	}
+
+	pkt := &Packet{
+		Type: buf[0],
+	}
+
+	length := binary.BigEndian.Uint32(buf[1:])
+	pkt.Data = make([]byte, length)
+	copy(pkt.Data, buf[5:])
+	return pkt, nil
+}
+
+// [type:1][data hash:32]
+func parseDRCF(buf []byte) (*Packet, error) {
+	if len(buf) != 33 {
+		return nil, fmt.Errorf("invalid packet size: %d/33", len(buf))
+	}
+
+	pkt := &Packet{
+		Type: buf[0],
+	}
+	copy(pkt.Hash[:], buf[1:])
+	return pkt, nil
+}
+
+func Parse(buf []byte) (*Packet, error) {
+	if len(buf) < 1 {
+		return nil, fmt.Errorf("invalid packet length: %d/1", len(buf))
+	}
+
+	switch buf[0] {
+	case TypeIF:
+		return parseIF(buf)
+	case TypeSDF:
+		return parseSDF(buf)
+	case TypeDRCF:
+		return parseDRCF(buf)
+	}
+
+	return nil, fmt.Errorf("unknown type: %d", buf[0])
+}

@@ -1,0 +1,15 @@
+package proto
+
+const (
+	TypeIF   = 0x00
+	TypeSDF  = 0x01
+	TypeDRCF = 0x02
+)
+
+type Packet struct {
+	Type uint8
+	ID   [64]byte
+
+	Data []byte
+	Hash [32]byte // SHA-256 hash
+}

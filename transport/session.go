@@ -1,11 +1,22 @@
-package ps
+package transport
 
 import (
+	"bufio"
+	"bytes"
+	"net"
 	"sync"
 	"time"
 )
 
 type Session struct {
+	Conn net.Conn
+
+	ReadMu  sync.Mutex
+	WriteMu sync.Mutex
+
+	Reader  *bufio.Reader
+	ReadBuf bytes.Buffer
+
 	Created   time.Time
 	Connected bool
 }

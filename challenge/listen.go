@@ -5,6 +5,7 @@ import (
 	"net"
 	"socr/challenge/proto"
 	"socr/ps"
+	"socr/transport"
 )
 
 func newPacket(conn net.PacketConn, buf []byte, addr net.Addr) error {
@@ -18,7 +19,7 @@ func newPacket(conn net.PacketConn, buf []byte, addr net.Addr) error {
 	}
 
 	resp := &proto.Packet{}
-	if ps.NewSession(pkt.ID) {
+	if transport.NewSession(pkt.ID) {
 		resp.Type = proto.TypeRPF
 		resp.ListenPort = ps.ListenPort
 	} else {
