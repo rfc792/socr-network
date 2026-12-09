@@ -1,3 +1,4 @@
+// TODO: 단일 고루틴으로 들어오는 패킷 전부 읽어서 처리하는거로 변경해야함. SDF면 받아서 ReadBuffer에 추가하고, DRCF면 hash 값만 파싱해서 map에 저장해두는걸로.
 package transport
 
 import (
