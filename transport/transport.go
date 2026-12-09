@@ -11,6 +11,9 @@ import (
 )
 
 func (sess *Session) writeAll(data []byte) error {
+	sess.WriteMu.Lock()
+	defer sess.WriteMu.Unlock()
+
 	for len(data) > 0 {
 		n, err := sess.Conn.Write(data)
 		if err != nil {
@@ -95,14 +98,14 @@ func (sess *Session) StartReader() {
 					return
 				}
 
-				sess.addHash(pkt.Hash, time.Now())
-			}
-		default:
-			{
-				_, err = sess.Reader.Discard(1)
+				err = sess.receivedHash(pkt.Hash)
 				if err != nil {
 					return
 				}
+			}
+		default:
+			{
+				return // breaked protocol
 			}
 		}
 	}
@@ -117,6 +120,9 @@ func (sess *Session) Raad() ([]byte, error) {
 }
 
 func (sess *Session) Send(data []byte) error {
+	sess.SendMu.Lock()
+	defer sess.SendMu.Unlock()
+
 	if !sess.isConnected() {
 		return errors.New("not connected")
 	}
@@ -131,9 +137,9 @@ func (sess *Session) Send(data []byte) error {
 		return fmt.Errorf("packet build error: %w", err)
 	}
 
-	hash := sha256.Sum256(data)
 	start := time.Now()
 
+	sess.waitDRCF(sha256.Sum256(data))
 	err = sess.writeAll(sdf)
 	if err != nil {
 		return fmt.Errorf("write sdf packet error: %w", err)
@@ -141,8 +147,7 @@ func (sess *Session) Send(data []byte) error {
 
 	deadline := start.Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		at, err := sess.popHash(hash)
-		if err == nil && !at.Before(start) && !at.After(deadline) {
+		if sess.checkDRCFState() {
 			return nil
 		}
 
