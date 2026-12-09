@@ -1,4 +1,3 @@
-// TODO: 단일 고루틴으로 들어오는 패킷 전부 읽어서 처리하는거로 변경해야함. SDF면 받아서 ReadBuffer에 추가하고, DRCF면 hash 값만 파싱해서 map에 저장해두는걸로.
 package transport
 
 import (
@@ -12,9 +11,6 @@ import (
 )
 
 func (sess *Session) writeAll(data []byte) error {
-	sess.WriteMu.Lock()
-	defer sess.WriteMu.Unlock()
-
 	for len(data) > 0 {
 		n, err := sess.Conn.Write(data)
 		if err != nil {
@@ -46,18 +42,16 @@ func (sess *Session) sendDRCF(hash [32]byte) error {
 	return nil
 }
 
-func (sess *Session) readPacket(protoType uint8, timeout time.Duration) (*proto.Packet, error) {
-	sess.ReadMu.Lock()
-	defer sess.ReadMu.Unlock()
+func (sess *Session) StartReader() {
+	if !sess.isConnected() {
+		return
+	}
+	defer sess.closeConnection()
 
-	start := time.Now()
-	sess.Conn.SetDeadline(start.Add(timeout))
-	defer sess.Conn.SetDeadline(time.Time{})
-
-	for time.Now().Before(start.Add(timeout)) {
+	for {
 		t, err := sess.Reader.Peek(1)
 		if err != nil {
-			return nil, fmt.Errorf("reader error: %w", err)
+			return
 		}
 
 		switch t[0] {
@@ -66,71 +60,56 @@ func (sess *Session) readPacket(protoType uint8, timeout time.Duration) (*proto.
 				// [type:1][data length:4][data:n]
 				header, err := sess.Reader.Peek(5)
 				if err != nil {
-					return nil, fmt.Errorf("sdf header read error: %w", err)
+					return
 				}
 
 				buf := make([]byte, 5+binary.BigEndian.Uint32(header[1:]))
 				_, err = io.ReadFull(sess.Reader, buf)
 				if err != nil {
-					return nil, fmt.Errorf("sdf raed full error: %w", err)
+					return
 				}
 
 				pkt, err := proto.Parse(buf)
 				if err != nil {
-					return nil, fmt.Errorf("sdf parse error: %w", err)
+					return
 				}
 
 				err = sess.sendDRCF(sha256.Sum256(pkt.Data))
 				if err != nil {
-					return nil, fmt.Errorf("send drcf error: %w", err)
+					return
 				}
 
-				if protoType == proto.TypeSDF {
-					return pkt, nil
-				}
-
-				sess.ReadBuf.Write(pkt.Data)
-				continue
+				sess.writeReadBuf(pkt.Data)
 			}
 
 		case proto.TypeDRCF:
 			{
-				if proto.TypeDRCF == protoType {
-					buf := make([]byte, 33)
-					_, err = io.ReadFull(sess.Reader, buf)
-					if err != nil {
-						return nil, fmt.Errorf("drcf read full error: %w", err)
-					}
-
-					pkt, err := proto.Parse(buf)
-					if err != nil {
-						return nil, fmt.Errorf("parse drcf error: %w", err)
-					}
-
-					return pkt, nil
-				}
-
-				_, err = sess.Reader.Discard(33)
+				buf := make([]byte, 33)
+				_, err = io.ReadFull(sess.Reader, buf)
 				if err != nil {
-					return nil, fmt.Errorf("discard error: %w", err)
+					return
 				}
-			}
 
+				pkt, err := proto.Parse(buf)
+				if err != nil {
+					return
+				}
+
+				sess.addHash(pkt.Hash, time.Now())
+			}
 		default:
 			{
 				_, err = sess.Reader.Discard(1)
 				if err != nil {
-					return nil, fmt.Errorf("discard error: %w", err)
+					return
 				}
 			}
 		}
 	}
-
-	return nil, fmt.Errorf("timeout")
 }
 
 func (sess *Session) Raad() ([]byte, error) {
-	if !sess.Connected {
+	if !sess.isConnected() {
 		return nil, errors.New("not connected")
 	}
 
@@ -138,7 +117,7 @@ func (sess *Session) Raad() ([]byte, error) {
 }
 
 func (sess *Session) Send(data []byte) error {
-	if !sess.Connected {
+	if !sess.isConnected() {
 		return errors.New("not connected")
 	}
 
@@ -152,19 +131,25 @@ func (sess *Session) Send(data []byte) error {
 		return fmt.Errorf("packet build error: %w", err)
 	}
 
+	hash := sha256.Sum256(data)
+	start := time.Now()
+
 	err = sess.writeAll(sdf)
 	if err != nil {
 		return fmt.Errorf("write sdf packet error: %w", err)
 	}
 
-	rpkt, err := sess.readPacket(proto.TypeDRCF, 5*time.Second)
-	if err != nil {
-		return fmt.Errorf("read packet error: %w", err)
+	deadline := start.Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		at, err := sess.popHash(hash)
+		if err == nil && !at.Before(start) && !at.After(deadline) {
+			return nil
+		}
+
+		if !sess.isConnected() {
+			return errors.New("closed connection")
+		}
 	}
 
-	if rpkt.Hash != sha256.Sum256(data) {
-		return fmt.Errorf("hash is diffrent")
-	}
-
-	return nil
+	return errors.New("timeout")
 }
