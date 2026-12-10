@@ -4,11 +4,10 @@ import (
 	"fmt"
 	"net"
 	"socr/challenge/proto"
-	"socr/ps"
 	"socr/transport"
 )
 
-func newPacket(conn net.PacketConn, buf []byte, addr net.Addr) error {
+func newPacket(conn net.PacketConn, buf []byte, addr net.Addr, port uint16) error {
 	pkt, err := proto.Parse(buf)
 	if err != nil {
 		return fmt.Errorf("proto parse error: %w", err)
@@ -21,7 +20,7 @@ func newPacket(conn net.PacketConn, buf []byte, addr net.Addr) error {
 	resp := &proto.Packet{}
 	if transport.NewSession(pkt.ID) {
 		resp.Type = proto.TypeRPF
-		resp.ListenPort = ps.ListenPort
+		resp.ListenPort = port
 	} else {
 		resp.Type = proto.TypeUIF
 		resp.ID = pkt.ID
@@ -40,7 +39,7 @@ func newPacket(conn net.PacketConn, buf []byte, addr net.Addr) error {
 	return nil
 }
 
-func Listen() error {
+func Listen(port uint16) error {
 	conn, err := net.ListenPacket("udp", "0.0.0.0:2222")
 	if err != nil {
 		return fmt.Errorf("listen packet error: %w", err)
@@ -57,6 +56,6 @@ func Listen() error {
 		tmpBuf := make([]byte, n)
 		copy(tmpBuf, buf)
 
-		go newPacket(conn, tmpBuf, addr)
+		go newPacket(conn, tmpBuf, addr, port)
 	}
 }

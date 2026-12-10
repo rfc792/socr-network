@@ -10,10 +10,6 @@ import (
 	"time"
 )
 
-const (
-	ListenPort = 8080
-)
-
 func newConnection(conn net.Conn) {
 	defer conn.Close()
 
@@ -49,8 +45,8 @@ func newConnection(conn net.Conn) {
 	sess.StartReader()
 }
 
-func Listen() error {
-	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", ListenPort))
+func Listen(port uint16) error {
+	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
 	if err != nil {
 		return fmt.Errorf("listen error: %w", err)
 	}

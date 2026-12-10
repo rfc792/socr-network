@@ -1,7 +1,17 @@
 package main
 
-import "socr/challenge"
+import (
+	"socr/challenge"
+	"socr/ps"
+	"socr/transport"
+)
+
+const (
+	ListenPort = 8080
+)
 
 func main() {
-	challenge.Listen()
+	go transport.MaintainSessions()
+	go ps.Listen(ListenPort)
+	challenge.Listen(ListenPort)
 }

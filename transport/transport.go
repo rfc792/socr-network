@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"socr/transport/proto"
+	"socr/utils"
 	"time"
 )
 
@@ -14,16 +15,7 @@ func (sess *Session) writeAll(data []byte) error {
 	sess.WriteMu.Lock()
 	defer sess.WriteMu.Unlock()
 
-	for len(data) > 0 {
-		n, err := sess.Conn.Write(data)
-		if err != nil {
-			return fmt.Errorf("write error: %w", err)
-		}
-
-		data = data[n:]
-	}
-
-	return nil
+	return utils.WriteAll(sess.Conn, data)
 }
 
 func (sess *Session) sendDRCF(hash [32]byte) error {
