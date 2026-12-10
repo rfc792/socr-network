@@ -41,7 +41,7 @@ func (sess *Session) StartReader() {
 	if !sess.isConnected() {
 		return
 	}
-	defer sess.closeConnection()
+	defer sess.Close()
 
 	for {
 		t, err := sess.Reader.Peek(1)

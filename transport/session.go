@@ -45,7 +45,8 @@ func (sess *Session) isConnected() bool {
 	return sess.Connected
 }
 
-func (sess *Session) closeConnection() {
+// close connection
+func (sess *Session) Close() {
 	sess.ConnectedMu.Lock()
 	defer sess.ConnectedMu.Unlock()
 
