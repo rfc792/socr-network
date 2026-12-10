@@ -111,12 +111,33 @@ func (sess *Session) StartReader() {
 	}
 }
 
-func (sess *Session) Raad() ([]byte, error) {
+func (sess *Session) ReadAvailable() int {
+	sess.ReadBufMu.Lock()
+	defer sess.ReadBufMu.Unlock()
+
+	return sess.ReadBuf.Len()
+}
+
+func (sess *Session) Read(n int) ([]byte, error) {
 	if !sess.isConnected() {
 		return nil, errors.New("not connected")
 	}
 
-	return nil, nil
+	if n < 0 {
+		return nil, errors.New("invalid length")
+	}
+
+	sess.ReadBufMu.Lock()
+	defer sess.ReadBufMu.Unlock()
+
+	if sess.ReadBuf.Len() < n {
+		return nil, fmt.Errorf("max length is %d", sess.ReadBuf.Len())
+	}
+
+	buf := make([]byte, n)
+	sess.ReadBuf.Read(buf)
+
+	return buf, nil
 }
 
 func (sess *Session) Send(data []byte) error {
