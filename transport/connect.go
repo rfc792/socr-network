@@ -21,11 +21,13 @@ func Connect(addr string, port uint16, id [64]byte) (*Session, error) {
 
 	buf, err := pkt.Build()
 	if err != nil {
+		conn.Close()
 		return nil, fmt.Errorf("packet build error: %w", err)
 	}
 
 	err = utils.WriteAll(conn, buf)
 	if err != nil {
+		conn.Close()
 		return nil, fmt.Errorf("if packet write error: %w", err)
 	}
 
