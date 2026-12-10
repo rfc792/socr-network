@@ -144,6 +144,10 @@ func (sess *Session) Send(data []byte) error {
 	sess.SendMu.Lock()
 	defer sess.SendMu.Unlock()
 
+	if len(data) == 0 {
+		return errors.New("invalid data length")
+	}
+
 	if !sess.isConnected() {
 		return errors.New("not connected")
 	}
