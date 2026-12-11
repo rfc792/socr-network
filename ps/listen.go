@@ -35,6 +35,8 @@ func newConnection(conn net.Conn, handler HandlerFunc) {
 	sess := transport.FindSession(pkt.ID)
 	if sess == nil {
 		return
+	} else if sess.IsConnected() {
+		return
 	}
 
 	sess.Conn = conn

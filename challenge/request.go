@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"socr/challenge/proto"
+	"socr/utils"
 	"time"
 )
 
@@ -19,7 +20,7 @@ func sendRQF(conn net.Conn, id [64]byte) error {
 		return fmt.Errorf("packet build error: %w", err)
 	}
 
-	_, err = conn.Write([]byte(rqf))
+	err = utils.WriteAll(conn, rqf)
 	if err != nil {
 		return fmt.Errorf("write error: %w", err)
 	}

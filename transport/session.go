@@ -38,7 +38,7 @@ var (
 	sessions = make(map[[64]byte]*Session)
 )
 
-func (sess *Session) isConnected() bool {
+func (sess *Session) IsConnected() bool {
 	sess.ConnectedMu.Lock()
 	defer sess.ConnectedMu.Unlock()
 
@@ -123,7 +123,7 @@ func MaintainSessions() {
 		sessMu.Lock()
 		for id, sess := range sessions {
 			// the session timeout is 10 second!
-			if !sess.isConnected() && time.Since(sess.Created) >= 10*time.Second {
+			if !sess.IsConnected() && time.Since(sess.Created) >= 10*time.Second {
 				delete(sessions, id)
 			}
 		}

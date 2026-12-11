@@ -28,7 +28,10 @@ func handler(sess *transport.Session) {
 		}
 
 		fmt.Println(string(data))
+		break
 	}
+
+	sess.Send([]byte("i am good, thank you!"))
 }
 
 func main() {

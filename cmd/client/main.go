@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"log"
 	"socr/challenge"
+	"socr/relay"
 	"socr/transport"
+	"time"
 )
 
 func main() {
@@ -23,13 +25,42 @@ func main() {
 	}
 	defer sess.Close()
 
-	err = sess.Send([]byte("hello!"))
+	// start relay (client can be relay, but relay is not ps)
+	cfg := &relay.Config{
+		SAddr:   "127.0.0.1",
+		TCPPort: port,
+	}
+
+	err = cfg.Start()
+	if err != nil {
+		fmt.Printf("start relay error: %s\n", err.Error())
+		return
+	}
+
+	// send my message!!!
+	err = sess.Send([]byte("how are you?"))
 	if err != nil {
 		fmt.Printf("send error: %s\n", err.Error())
 		return
 	}
 
 	fmt.Println("message sent")
+
+	for {
+		n := sess.ReadAvailable()
+		if n == 0 {
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+
+		data, err := sess.Read(n)
+		if err != nil {
+			fmt.Printf("read error: %s\n", err.Error())
+			return
+		}
+
+		fmt.Println(string(data))
+	}
 }
 
 /*

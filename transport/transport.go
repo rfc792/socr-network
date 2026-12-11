@@ -38,7 +38,7 @@ func (sess *Session) sendDRCF(hash [32]byte) error {
 }
 
 func (sess *Session) StartReader() {
-	if !sess.isConnected() {
+	if !sess.IsConnected() {
 		return
 	}
 	defer sess.Close()
@@ -111,7 +111,7 @@ func (sess *Session) ReadAvailable() int {
 }
 
 func (sess *Session) Read(n int) ([]byte, error) {
-	if !sess.isConnected() {
+	if !sess.IsConnected() {
 		return nil, errors.New("not connected")
 	}
 
@@ -140,7 +140,7 @@ func (sess *Session) Send(data []byte) error {
 		return errors.New("invalid data length")
 	}
 
-	if !sess.isConnected() {
+	if !sess.IsConnected() {
 		return errors.New("not connected")
 	}
 
@@ -168,7 +168,7 @@ func (sess *Session) Send(data []byte) error {
 			return nil
 		}
 
-		if !sess.isConnected() {
+		if !sess.IsConnected() {
 			return errors.New("closed connection")
 		}
 	}
