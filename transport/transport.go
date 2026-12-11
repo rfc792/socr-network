@@ -11,6 +11,10 @@ import (
 	"time"
 )
 
+const (
+	maxDataLength = 1024 * 1024 // 1MB
+)
+
 func (sess *Session) writeAll(data []byte) error {
 	sess.WriteMu.Lock()
 	defer sess.WriteMu.Unlock()
@@ -58,7 +62,12 @@ func (sess *Session) StartReader() {
 					return
 				}
 
-				buf := make([]byte, 5+binary.BigEndian.Uint32(header[1:]))
+				length := binary.BigEndian.Uint32(header[1:])
+				if length > maxDataLength {
+					return
+				}
+
+				buf := make([]byte, 5+length)
 				_, err = io.ReadFull(sess.Reader, buf)
 				if err != nil {
 					return
@@ -136,7 +145,7 @@ func (sess *Session) Send(data []byte) error {
 	sess.SendMu.Lock()
 	defer sess.SendMu.Unlock()
 
-	if len(data) == 0 {
+	if len(data) == 0 || len(data) > maxDataLength {
 		return errors.New("invalid data length")
 	}
 
@@ -154,15 +163,14 @@ func (sess *Session) Send(data []byte) error {
 		return fmt.Errorf("packet build error: %w", err)
 	}
 
-	start := time.Now()
-
 	sess.waitDRCF(sha256.Sum256(data))
 	err = sess.writeAll(sdf)
 	if err != nil {
+		sess.Close()
 		return fmt.Errorf("write sdf packet error: %w", err)
 	}
 
-	deadline := start.Add(5 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if sess.checkDRCFState() {
 			return nil
@@ -171,7 +179,10 @@ func (sess *Session) Send(data []byte) error {
 		if !sess.IsConnected() {
 			return errors.New("closed connection")
 		}
+
+		time.Sleep(10 * time.Millisecond)
 	}
 
+	sess.Close()
 	return errors.New("timeout")
 }
