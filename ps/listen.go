@@ -10,7 +10,9 @@ import (
 	"time"
 )
 
-func newConnection(conn net.Conn) {
+type HandlerFunc func(sess *transport.Session)
+
+func newConnection(conn net.Conn, handler HandlerFunc) {
 	defer conn.Close()
 
 	buf := make([]byte, 65)
@@ -42,10 +44,11 @@ func newConnection(conn net.Conn) {
 	sess.Connected = true
 	sess.ConnectedMu.Unlock()
 
+	go handler(sess)
 	sess.StartReader()
 }
 
-func Listen(port uint16) error {
+func Listen(port uint16, handler HandlerFunc) error {
 	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
 	if err != nil {
 		return fmt.Errorf("listen error: %w", err)
@@ -58,6 +61,6 @@ func Listen(port uint16) error {
 			continue
 		}
 
-		go newConnection(conn)
+		go newConnection(conn, handler)
 	}
 }
