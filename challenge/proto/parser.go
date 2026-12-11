@@ -21,13 +21,14 @@ func (pkt *Packet) parseUIF(buf []byte) (*Packet, error) {
 	return pkt.parseRQF(buf)
 }
 
-// [magic number:4][type:1][listen port:2]
+// [magic number:4][type:1][listen port:2][signature:64]
 func (pkt *Packet) parseRPF(buf []byte) (*Packet, error) {
-	if len(buf) != 7 {
-		return nil, fmt.Errorf("invalid packet size: %d/7", len(buf))
+	if len(buf) != 71 {
+		return nil, fmt.Errorf("invalid packet size: %d/71", len(buf))
 	}
 
 	pkt.ListenPort = binary.BigEndian.Uint16(buf[5:])
+	copy(pkt.Signature[:], buf[7:])
 
 	return pkt, nil
 }

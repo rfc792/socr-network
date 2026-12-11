@@ -1,7 +1,9 @@
 package challenge
 
 import (
+	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/binary"
 	"fmt"
 	"net"
 	"socr/challenge/proto"
@@ -29,7 +31,7 @@ func sendRQF(conn net.Conn, id [64]byte) error {
 }
 
 // request ps challenge
-func Request(addr string) ([64]byte, uint16, error) {
+func Request(addr string, pubKey ed25519.PublicKey) ([64]byte, uint16, error) {
 	conn, err := net.Dial("udp", fmt.Sprintf("%s:2222", addr))
 	if err != nil {
 		return [64]byte{}, 0, fmt.Errorf("udp dial error: %w", err)
@@ -60,6 +62,15 @@ func Request(addr string) ([64]byte, uint16, error) {
 			continue
 		} else if pkt.Type != proto.TypeRPF {
 			return [64]byte{}, 0, fmt.Errorf("breaked protocol")
+		}
+
+		// [listen port:2][id:64]
+		data := make([]byte, 66)
+		binary.BigEndian.PutUint16(data, pkt.ListenPort)
+		copy(data[2:], id[:])
+
+		if !ed25519.Verify(pubKey, data, pkt.Signature[:]) {
+			return [64]byte{}, 0, fmt.Errorf("invalid signature")
 		}
 
 		return id, pkt.ListenPort, nil

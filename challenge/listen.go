@@ -1,13 +1,15 @@
 package challenge
 
 import (
+	"crypto/ed25519"
+	"encoding/binary"
 	"fmt"
 	"net"
 	"socr/challenge/proto"
 	"socr/transport"
 )
 
-func newPacket(conn net.PacketConn, buf []byte, addr net.Addr, port uint16) error {
+func newPacket(conn net.PacketConn, buf []byte, addr net.Addr, port uint16, privKey ed25519.PrivateKey) error {
 	pkt, err := proto.Parse(buf)
 	if err != nil {
 		return fmt.Errorf("proto parse error: %w", err)
@@ -19,8 +21,17 @@ func newPacket(conn net.PacketConn, buf []byte, addr net.Addr, port uint16) erro
 
 	resp := &proto.Packet{}
 	if transport.NewSession(pkt.ID) {
+		// [listen port:2][id:64]
+		data := make([]byte, 66)
+		binary.BigEndian.PutUint16(data, port)
+		copy(data[2:], pkt.ID[:])
+
+		signature := [64]byte{}
+		copy(signature[:], ed25519.Sign(privKey, data))
+
 		resp.Type = proto.TypeRPF
 		resp.ListenPort = port
+		resp.Signature = signature
 	} else {
 		resp.Type = proto.TypeUIF
 		resp.ID = pkt.ID
@@ -39,7 +50,7 @@ func newPacket(conn net.PacketConn, buf []byte, addr net.Addr, port uint16) erro
 	return nil
 }
 
-func Listen(port uint16) error {
+func Listen(port uint16, privKey ed25519.PrivateKey) error {
 	conn, err := net.ListenPacket("udp", "0.0.0.0:2222")
 	if err != nil {
 		return fmt.Errorf("listen packet error: %w", err)
@@ -56,6 +67,6 @@ func Listen(port uint16) error {
 		tmpBuf := make([]byte, n)
 		copy(tmpBuf, buf)
 
-		go newPacket(conn, tmpBuf, addr, port)
+		go newPacket(conn, tmpBuf, addr, port, privKey)
 	}
 }

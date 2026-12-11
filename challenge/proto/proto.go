@@ -11,5 +11,6 @@ const (
 type Packet struct {
 	Type       uint8
 	ID         [64]byte
+	Signature  [64]byte
 	ListenPort uint16
 }

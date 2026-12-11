@@ -1,16 +1,28 @@
 package main
 
 import (
+	"crypto/ed25519"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"socr/challenge"
-	"socr/relay"
 	"socr/transport"
 	"time"
 )
 
+const (
+	// PS's ed25519 public key
+	pubKey = "e27f276843a7479e9989654c58d0d39a72909f1c4b41e5fda5f095400446a832"
+)
+
 func main() {
-	id, port, err := challenge.Request("127.0.0.1")
+	pub, err := hex.DecodeString(pubKey)
+	if err != nil {
+		fmt.Printf("decode to string error: %s\n", err.Error())
+		return
+	}
+
+	id, port, err := challenge.Request("127.0.0.1", ed25519.PublicKey(pub))
 	if err != nil {
 		fmt.Printf("challenge reqeust error: %s\n", err.Error())
 		return
@@ -26,7 +38,7 @@ func main() {
 	defer sess.Close()
 
 	// start relay (client can be relay, but relay is not ps)
-	cfg := &relay.Config{
+	/*cfg := &relay.Config{
 		SAddr:   "127.0.0.1",
 		TCPPort: port,
 	}
@@ -35,7 +47,7 @@ func main() {
 	if err != nil {
 		fmt.Printf("start relay error: %s\n", err.Error())
 		return
-	}
+	}*/
 
 	// send my message!!!
 	err = sess.Send([]byte("how are you?"))

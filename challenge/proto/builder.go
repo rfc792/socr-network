@@ -19,12 +19,13 @@ func (pkt *Packet) buildUIF() ([]byte, error) {
 	return pkt.buildRQF()
 }
 
-// [magic number:4][type:1][listen port:2]
+// [magic number:4][type:1][listen port:2][signature:64]
 func (pkt *Packet) buildRPF() ([]byte, error) {
-	buf := make([]byte, 7)
+	buf := make([]byte, 71)
 	binary.BigEndian.PutUint32(buf[0:], magicNumber)
 	buf[4] = pkt.Type
 	binary.BigEndian.PutUint16(buf[5:], pkt.ListenPort)
+	copy(buf[7:], pkt.Signature[:])
 
 	return buf, nil
 }
