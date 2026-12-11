@@ -60,7 +60,7 @@ static void start_icmp_filter(uint32_t *ips, uint8_t *cidrs, size_t length, unsi
     icmph->checksum = htons(checksum(buf, sizeof(struct icmphdr)));
 
     for (int i = 0; i < length; i++) {
-        start_icmp_scan(ips[i], cidrs[i]);
+        start_icmp_scan(ips[i], cidrs[i], rate);
         usleep(rate);
     }
 }
