@@ -17,8 +17,9 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"fmt"
-	"log"
 	"socr/challenge"
+	"socr/challenge/scanner"
+	"socr/relay"
 	"socr/transport"
 	"time"
 )
@@ -28,42 +29,11 @@ const (
 	pubKey = "e27f276843a7479e9989654c58d0d39a72909f1c4b41e5fda5f095400446a832"
 )
 
-func main() {
-	pub, err := hex.DecodeString(pubKey)
-	if err != nil {
-		fmt.Printf("decode to string error: %s\n", err.Error())
-		return
-	}
-
-	id, port, err := challenge.Request("127.0.0.1", ed25519.PublicKey(pub))
-	if err != nil {
-		fmt.Printf("challenge reqeust error: %s\n", err.Error())
-		return
-	}
-
-	log.Printf("[+] accepted challenge reqeust: id=%x, port=%d\n", id, port)
-
-	sess, err := transport.Connect("127.0.0.1", port, id)
-	if err != nil {
-		fmt.Printf("transport connect error: %s\n", err.Error())
-		return
-	}
+func sessionHandler(sess *transport.Session) {
 	defer sess.Close()
 
-	// start relay (client can be relay, but relay is not ps)
-	/*cfg := &relay.Config{
-		SAddr:   "127.0.0.1",
-		TCPPort: port,
-	}
-
-	err = cfg.Start()
-	if err != nil {
-		fmt.Printf("start relay error: %s\n", err.Error())
-		return
-	}*/
-
 	// send my message!!!
-	err = sess.Send([]byte("how are you?"))
+	err := sess.Send([]byte("how are you?"))
 	if err != nil {
 		fmt.Printf("send error: %s\n", err.Error())
 		return
@@ -85,6 +55,66 @@ func main() {
 		}
 
 		fmt.Println(string(data))
+	}
+}
+
+// start relay (client can be relay, but relay is not ps)
+func startRelay(port uint16) {
+	rCfg := &relay.Config{
+		SAddr:   "127.0.0.1",
+		TCPPort: port,
+	}
+
+	err := rCfg.Start()
+	if err != nil {
+		fmt.Printf("start relay error: %s\n", err.Error())
+		return
+	}
+}
+
+func main() {
+	pub, err := hex.DecodeString(pubKey)
+	if err != nil {
+		fmt.Printf("decode to string error: %s\n", err.Error())
+		return
+	}
+
+	// start scanner for find S
+	ch := make(chan string, 100)
+	sCfg := &scanner.Config{
+		Rate:     100,
+		CIDRs:    []string{"127.0.0.1/32"},
+		ResultCh: ch,
+		PubKey:   ed25519.PublicKey(pub),
+	}
+
+	err = sCfg.Start()
+	if err != nil {
+		fmt.Printf("(-) scanner error: %s\n", err.Error())
+		return
+	}
+
+	for {
+		addr := <-ch
+		fmt.Printf("(+) the scanner found S: %s\n", addr)
+
+		id, port, err := challenge.Request(addr, sCfg.PubKey)
+		if err != nil {
+			fmt.Printf("(-) challenge request error: %s\n", err.Error())
+			continue
+		}
+
+		fmt.Printf("(+) accepted challenge reqeust: id=%x, port=%d\n", id, port)
+		sess, err := transport.Connect(addr, port, id)
+		if err != nil {
+			fmt.Printf("(-) transport connect error: %s\n", err.Error())
+			continue
+		}
+
+		//go startRelay(port)
+		fmt.Printf("(+) connected transport server\n")
+
+		sessionHandler(sess)
 	}
 }
 
