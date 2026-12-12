@@ -6,22 +6,29 @@ package scanner
 */
 import "C"
 import (
+	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"socr/challenge"
 	"strconv"
 	"strings"
+	"syscall"
 	"unsafe"
+
+	"golang.org/x/net/icmp"
+	"golang.org/x/net/ipv4"
 )
 
 type Config struct {
-	Rate       uint
-	ICMPFilter bool
-	CIDRs      []string
-}
+	Rate     uint
+	CIDRs    []string
+	ResultCh chan string
+	PubKey   ed25519.PublicKey
 
-var (
-	icmpFilterPID = 0
-)
+	icmpFilterPID  int
+	listenerCancel context.CancelFunc
+}
 
 func ipv4ToUint32(ip string) (uint32, error) {
 	parts := strings.Split(ip, ".")
@@ -51,7 +58,7 @@ func (cfg *Config) parseCIDRs() ([]uint32, []uint8, error) {
 
 	ips := []uint32{}
 	cidrs := []uint8{}
-	for i, c := range cfg.CIDRs {
+	for _, c := range cfg.CIDRs {
 		parts := strings.Split(c, "/")
 		if len(parts) != 2 {
 			return nil, nil, fmt.Errorf("invalid cidr format: %s (0.0.0.0/32)", c)
@@ -62,39 +69,119 @@ func (cfg *Config) parseCIDRs() ([]uint32, []uint8, error) {
 			return nil, nil, fmt.Errorf("ipv4 to uint32 error: %w", err)
 		}
 
-		ips[i] = ip
+		ips = append(ips, ip)
 
 		ci, err := strconv.Atoi(parts[1])
 		if err != nil {
 			return nil, nil, fmt.Errorf("strconv error: %w", err)
-		} else if ci > 32 {
+		} else if ci > 32 || ci < 0 {
 			return nil, nil, fmt.Errorf("invalid cidr: %d/32", ci)
 		}
 
-		cidrs[i] = uint8(ci)
+		cidrs = append(cidrs, uint8(ci))
 	}
 
 	return ips, cidrs, nil
 }
 
+func newIP(addr string, pubKey ed25519.PublicKey, resultCh chan string) {
+	_, _, err := challenge.Request(addr, pubKey)
+	if err != nil {
+		return
+	}
+
+	resultCh <- addr
+}
+
+func waitingClose(ctx context.Context, conn *icmp.PacketConn) {
+	<-ctx.Done()
+	conn.Close()
+}
+
+func listenICMP(ctx context.Context, pubKey ed25519.PublicKey, resultCh chan string) error {
+	conn, err := icmp.ListenPacket("ipv4:icmp", "0.0.0.0")
+	if err != nil {
+		return fmt.Errorf("listen packet error: %w", err)
+	}
+
+	go waitingClose(ctx, conn)
+
+	buf := make([]byte, 64)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		default:
+			{
+				n, src, err := conn.ReadFrom(buf)
+				if err != nil {
+					continue
+				}
+
+				icmpMsg, err := icmp.ParseMessage(1, buf[:n])
+				if err != nil {
+					continue
+				}
+
+				if icmpMsg.Type != ipv4.ICMPTypeEchoReply {
+					continue
+				} else if icmpMsg.Body.(*icmp.Echo).ID != 2222 {
+					continue
+				}
+
+				go newIP(src.String(), pubKey, resultCh)
+			}
+		}
+	}
+}
+
+func (cfg *Config) Stop() error {
+	if cfg.icmpFilterPID <= 0 {
+		return errors.New("icmp filter already killed or invalid pid")
+	}
+
+	cfg.listenerCancel()
+
+	err := syscall.Kill(cfg.icmpFilterPID, syscall.SIGTERM)
+	if err != nil {
+		return fmt.Errorf("syscall kill error: %w", err)
+	}
+
+	_, err = syscall.Wait4(cfg.icmpFilterPID, nil, 0, nil)
+	if err != nil {
+		return fmt.Errorf("syscall wait4 error: %w", err)
+	}
+
+	cfg.icmpFilterPID = -1
+
+	return nil
+}
+
 func (cfg *Config) Start() error {
+	if cfg.ResultCh == nil {
+		return errors.New("invalid result channel")
+	}
+
 	ips, cidrs, err := cfg.parseCIDRs()
 	if err != nil {
 		return fmt.Errorf("parse cidrs error: %w", err)
 	}
 
-	if cfg.ICMPFilter {
-		pid := int(C.init_icmp_filter(
-			(*C.uint32_t)(unsafe.Pointer(&ips[0])),
-			(*C.uint8_t)(unsafe.Pointer(&cidrs[0])),
-			C.size_t(len(ips)), C.uint(cfg.Rate),
-		))
-		if pid < 0 {
-			return errors.New("init icmp filter error")
-		}
-
-		icmpFilterPID = pid
+	pid := int(C.init_icmp_filter(
+		(*C.uint32_t)(unsafe.Pointer(&ips[0])),
+		(*C.uint8_t)(unsafe.Pointer(&cidrs[0])),
+		C.size_t(len(ips)), C.uint(cfg.Rate),
+	))
+	if pid < 0 {
+		return errors.New("init icmp filter error")
 	}
+
+	cfg.icmpFilterPID = pid
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cfg.listenerCancel = cancel
+
+	go listenICMP(ctx, cfg.PubKey, cfg.ResultCh)
 
 	return nil
 }
