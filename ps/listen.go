@@ -2,17 +2,105 @@ package ps
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"socr/transport"
 	"socr/transport/proto"
 	"time"
+
+	"github.com/flynn/noise"
 )
 
 type HandlerFunc func(sess *transport.Session)
+type Config struct {
+	Port    uint16
+	Handler HandlerFunc
 
-func newConnection(conn net.Conn, handler HandlerFunc) {
+	// x25519 keys
+	PubKey  []byte
+	PrivKey []byte
+}
+
+func (cfg *Config) handshake(sess *transport.Session) error {
+	n := 0
+	start := time.Now()
+	for time.Now().Before(start.Add(5 * time.Second)) {
+		n = sess.ReadAvailable()
+		if n == 0 {
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+
+		break
+	}
+
+	if n == 0 {
+		return errors.New("timeout")
+	}
+
+	data, err := sess.Read(n)
+	if err != nil {
+		return fmt.Errorf("read error: %w", err)
+	}
+
+	server, err := noise.NewHandshakeState(noise.Config{
+		CipherSuite: noise.NewCipherSuite(
+			noise.DH25519,
+			noise.CipherChaChaPoly,
+			noise.HashSHA256,
+		),
+		Pattern:   noise.HandshakeNK,
+		Initiator: false,
+		StaticKeypair: noise.DHKey{
+			Private: cfg.PrivKey,
+			Public:  cfg.PubKey,
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("new handshake state error: %w", err)
+	}
+
+	_, _, _, err = server.ReadMessage(nil, data)
+	if err != nil {
+		return fmt.Errorf("read handshake message error: %w", err)
+	}
+
+	err = sess.SendDRCF(sha256.Sum256(data))
+	if err != nil {
+		return fmt.Errorf("send drcf error: %w", err)
+	}
+
+	data2, rcs, scs, err := server.WriteMessage(nil, nil)
+	if err != nil {
+		return fmt.Errorf("make handshake error: %w", err)
+	}
+
+	sess.RCS = rcs
+	sess.SCS = scs
+
+	err = sess.Send(data2)
+	if err != nil {
+		return fmt.Errorf("send handshake error: %w", err)
+	}
+
+	return nil
+}
+
+func (cfg *Config) handler(sess *transport.Session) {
+	err := cfg.handshake(sess)
+	if err != nil {
+		//fmt.Printf("(-) handshake error: %s\n", err.Error())
+		sess.Close()
+		return
+	}
+
+	go cfg.Handler(sess)
+}
+
+func (cfg *Config) newConnection(conn net.Conn) {
 	defer conn.Close()
 
 	buf := make([]byte, 65)
@@ -41,17 +129,15 @@ func newConnection(conn net.Conn, handler HandlerFunc) {
 
 	sess.Conn = conn
 	sess.Reader = bufio.NewReader(conn)
-
-	sess.ConnectedMu.Lock()
 	sess.Connected = true
-	sess.ConnectedMu.Unlock()
+	sess.Handshake = true
 
-	go handler(sess)
+	go cfg.handler(sess)
 	sess.StartReader()
 }
 
-func Listen(port uint16, handler HandlerFunc) error {
-	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
+func (cfg *Config) Listen() error {
+	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", cfg.Port))
 	if err != nil {
 		return fmt.Errorf("listen error: %w", err)
 	}
@@ -63,6 +149,6 @@ func Listen(port uint16, handler HandlerFunc) error {
 			continue
 		}
 
-		go newConnection(conn, handler)
+		go cfg.newConnection(conn)
 	}
 }

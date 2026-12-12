@@ -19,7 +19,7 @@ func parseIF(buf []byte) (*Packet, error) {
 	return pkt, nil
 }
 
-// [type:1][data length:4][data:n]
+// [type:1][data length:4][data:n+16]
 func parseSDF(buf []byte) (*Packet, error) {
 	if len(buf) <= 5 {
 		return nil, fmt.Errorf("invalid packet size: %d/5+n", len(buf))
@@ -35,16 +35,17 @@ func parseSDF(buf []byte) (*Packet, error) {
 	return pkt, nil
 }
 
-// [type:1][data hash:32]
+// [type:1][data hash:32+16]
 func parseDRCF(buf []byte) (*Packet, error) {
-	if len(buf) != 33 {
+	if len(buf) != 33+16 {
 		return nil, fmt.Errorf("invalid packet size: %d/33", len(buf))
 	}
 
 	pkt := &Packet{
 		Type: buf[0],
+		Hash: make([]byte, len(buf)-1),
 	}
-	copy(pkt.Hash[:], buf[1:])
+	copy(pkt.Hash, buf[1:])
 	return pkt, nil
 }
 

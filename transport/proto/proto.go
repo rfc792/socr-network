@@ -11,5 +11,5 @@ type Packet struct {
 	ID   [64]byte
 
 	Data []byte
-	Hash [32]byte // SHA-256 hash
+	Hash []byte // SHA-256 hash
 }

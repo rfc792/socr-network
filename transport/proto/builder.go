@@ -13,7 +13,7 @@ func (pkt *Packet) buildIF() ([]byte, error) {
 	return buf, nil
 }
 
-// [type:1][data length:4][data:n]
+// [type:1][data length:4][data:n+16]
 func (pkt *Packet) buildSDF() ([]byte, error) {
 	buf := make([]byte, 5+len(pkt.Data))
 	buf[0] = pkt.Type
@@ -22,11 +22,11 @@ func (pkt *Packet) buildSDF() ([]byte, error) {
 	return buf, nil
 }
 
-// [type:1][hash:32]
+// [type:1][hash:48]
 func (pkt *Packet) buildDRCF() ([]byte, error) {
-	buf := make([]byte, 33)
+	buf := make([]byte, 33+16)
 	buf[0] = pkt.Type
-	copy(buf[1:], pkt.Hash[:])
+	copy(buf[1:], pkt.Hash)
 	return buf, nil
 }
 

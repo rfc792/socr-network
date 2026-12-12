@@ -7,6 +7,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/flynn/noise"
 )
 
 type DRCFState struct {
@@ -23,14 +25,20 @@ type Session struct {
 	Reader *bufio.Reader
 
 	DRCF    DRCFState
-	SendMu  sync.Mutex
-	WriteMu sync.Mutex
+	sendMu  sync.Mutex
+	writeMu sync.Mutex
 
-	ReadBuf   bytes.Buffer
-	ReadBufMu sync.Mutex
+	readBuf   bytes.Buffer
+	readBufMu sync.Mutex
 
 	Connected   bool
 	ConnectedMu sync.Mutex
+
+	Handshake   bool
+	HandshakeMu sync.Mutex
+
+	SCS *noise.CipherState // send
+	RCS *noise.CipherState // read
 }
 
 var (
@@ -55,10 +63,10 @@ func (sess *Session) Close() {
 }
 
 func (sess *Session) writeReadBuf(data []byte) {
-	sess.ReadBufMu.Lock()
-	defer sess.ReadBufMu.Unlock()
+	sess.readBufMu.Lock()
+	defer sess.readBufMu.Unlock()
 
-	sess.ReadBuf.Write(data)
+	sess.readBuf.Write(data)
 }
 
 func (sess *Session) waitDRCF(hash [32]byte) {
@@ -89,10 +97,23 @@ func (sess *Session) receivedHash(hash [32]byte) error {
 		return errors.New("hash is not correct")
 	}
 
+	sess.HandshakeMu.Lock()
+	if sess.Handshake && sess.SCS != nil {
+		sess.Handshake = false
+	}
+	sess.HandshakeMu.Unlock()
+
 	sess.DRCF.Waiting = false
 	sess.DRCF.Received = true
 
 	return nil
+}
+
+func (sess *Session) isHandshake() bool {
+	sess.HandshakeMu.Lock()
+	defer sess.HandshakeMu.Unlock()
+
+	return sess.Handshake
 }
 
 func NewSession(id [64]byte) bool {

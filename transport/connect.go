@@ -2,21 +2,96 @@ package transport
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net"
 	"socr/transport/proto"
 	"socr/utils"
+	"time"
+
+	"github.com/flynn/noise"
 )
 
-func Connect(addr string, port uint16, id [64]byte) (*Session, error) {
-	conn, err := net.Dial("tcp", fmt.Sprintf("%s:%d", addr, port))
+type Config struct {
+	Addr   string
+	Port   uint16
+	ID     [64]byte
+	PubKey []byte
+}
+
+func (cfg *Config) handshake(sess *Session) error {
+	client, err := noise.NewHandshakeState(noise.Config{
+		CipherSuite: noise.NewCipherSuite(
+			noise.DH25519,
+			noise.CipherChaChaPoly,
+			noise.HashSHA256,
+		),
+		Pattern:    noise.HandshakeNK,
+		Initiator:  true,
+		PeerStatic: cfg.PubKey,
+	})
+	if err != nil {
+		return fmt.Errorf("new handshake state error: %w", err)
+	}
+
+	data, _, _, err := client.WriteMessage(nil, nil)
+	if err != nil {
+		return fmt.Errorf("make handshake error: %w", err)
+	}
+
+	err = sess.Send(data)
+	if err != nil {
+		return fmt.Errorf("send handshake error: %w", err)
+	}
+
+	n := 0
+	start := time.Now()
+	for time.Now().Before(start.Add(5 * time.Second)) {
+		n = sess.ReadAvailable()
+		if n == 0 {
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+
+		break
+	}
+
+	if n == 0 {
+		return errors.New("timeout")
+	}
+
+	data2, err := sess.Read(n)
+	if err != nil {
+		return fmt.Errorf("read error: %w", err)
+	}
+
+	_, sess.SCS, sess.RCS, err = client.ReadMessage(nil, data2)
+	if err != nil {
+		return fmt.Errorf("read handshake error: %w", err)
+	}
+
+	err = sess.SendDRCF(sha256.Sum256(data2))
+	if err != nil {
+		return fmt.Errorf("send drcf error: %w", err)
+	}
+
+	sess.HandshakeMu.Lock()
+	sess.Handshake = false
+	sess.HandshakeMu.Unlock()
+
+	return nil
+}
+
+func (cfg *Config) Connect() (*Session, error) {
+	conn, err := net.Dial("tcp", fmt.Sprintf("%s:%d", cfg.Addr, cfg.Port))
 	if err != nil {
 		return nil, fmt.Errorf("dial error: %w", err)
 	}
 
 	pkt := &proto.Packet{
 		Type: proto.TypeIF,
-		ID:   id,
+		ID:   cfg.ID,
 	}
 
 	buf, err := pkt.Build()
@@ -35,8 +110,16 @@ func Connect(addr string, port uint16, id [64]byte) (*Session, error) {
 		Conn:      conn,
 		Reader:    bufio.NewReader(conn),
 		Connected: true,
+		Handshake: true,
 	}
 
 	go sess.StartReader()
+	err = cfg.handshake(sess)
+	if err != nil {
+		//fmt.Printf("(-) handshake error: %s\n", err.Error())
+		sess.Close()
+		return nil, fmt.Errorf("handshake error: %w", err)
+	}
+
 	return sess, nil
 }

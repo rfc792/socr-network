@@ -16,16 +16,25 @@ const (
 )
 
 func (sess *Session) writeAll(data []byte) error {
-	sess.WriteMu.Lock()
-	defer sess.WriteMu.Unlock()
+	sess.writeMu.Lock()
+	defer sess.writeMu.Unlock()
 
 	return utils.WriteAll(sess.Conn, data)
 }
 
-func (sess *Session) sendDRCF(hash [32]byte) error {
+func (sess *Session) SendDRCF(hash [32]byte) error {
+	var err error
+	encrypted := hash[:]
+	if !sess.isHandshake() {
+		encrypted, err = sess.SCS.Encrypt(nil, nil, hash[:])
+		if err != nil {
+			return fmt.Errorf("encrypt error: %w", err)
+		}
+	}
+
 	pkt := &proto.Packet{
 		Type: proto.TypeDRCF,
-		Hash: hash,
+		Hash: encrypted,
 	}
 
 	buf, err := pkt.Build()
@@ -78,9 +87,16 @@ func (sess *Session) StartReader() {
 					return
 				}
 
-				err = sess.sendDRCF(sha256.Sum256(pkt.Data))
-				if err != nil {
-					return
+				if !sess.isHandshake() {
+					pkt.Data, err = sess.RCS.Decrypt(nil, nil, pkt.Data)
+					if err != nil {
+						return
+					}
+
+					err = sess.SendDRCF(sha256.Sum256(pkt.Data))
+					if err != nil {
+						return
+					}
 				}
 
 				sess.writeReadBuf(pkt.Data)
@@ -88,7 +104,7 @@ func (sess *Session) StartReader() {
 
 		case proto.TypeDRCF:
 			{
-				buf := make([]byte, 33)
+				buf := make([]byte, 33+16)
 				_, err = io.ReadFull(sess.Reader, buf)
 				if err != nil {
 					return
@@ -99,7 +115,14 @@ func (sess *Session) StartReader() {
 					return
 				}
 
-				err = sess.receivedHash(pkt.Hash)
+				if !sess.isHandshake() {
+					pkt.Hash, err = sess.RCS.Decrypt(nil, nil, pkt.Hash)
+					if err != nil {
+						return
+					}
+				}
+
+				err = sess.receivedHash([32]byte(pkt.Hash))
 				if err != nil {
 					return
 				}
@@ -113,37 +136,35 @@ func (sess *Session) StartReader() {
 }
 
 func (sess *Session) ReadAvailable() int {
-	sess.ReadBufMu.Lock()
-	defer sess.ReadBufMu.Unlock()
+	sess.readBufMu.Lock()
+	defer sess.readBufMu.Unlock()
 
-	return sess.ReadBuf.Len()
+	return sess.readBuf.Len()
 }
 
 func (sess *Session) Read(n int) ([]byte, error) {
-	if !sess.IsConnected() {
-		return nil, errors.New("not connected")
-	}
-
 	if n < 0 {
 		return nil, errors.New("invalid length")
 	}
 
-	sess.ReadBufMu.Lock()
-	defer sess.ReadBufMu.Unlock()
+	sess.readBufMu.Lock()
+	defer sess.readBufMu.Unlock()
 
-	if sess.ReadBuf.Len() < n {
-		return nil, fmt.Errorf("max length is %d", sess.ReadBuf.Len())
+	if !sess.IsConnected() && sess.readBuf.Len() <= 0 {
+		return nil, errors.New("not connected and no data")
+	} else if sess.readBuf.Len() < n {
+		return nil, fmt.Errorf("max length is %d", sess.readBuf.Len())
 	}
 
 	buf := make([]byte, n)
-	sess.ReadBuf.Read(buf)
+	sess.readBuf.Read(buf)
 
 	return buf, nil
 }
 
 func (sess *Session) Send(data []byte) error {
-	sess.SendMu.Lock()
-	defer sess.SendMu.Unlock()
+	sess.sendMu.Lock()
+	defer sess.sendMu.Unlock()
 
 	if len(data) == 0 || len(data) > maxDataLength {
 		return errors.New("invalid data length")
@@ -153,9 +174,18 @@ func (sess *Session) Send(data []byte) error {
 		return errors.New("not connected")
 	}
 
+	var err error
+	encrypted := data
+	if !sess.isHandshake() {
+		encrypted, err = sess.SCS.Encrypt(nil, nil, data)
+		if err != nil {
+			return fmt.Errorf("encrypt error: %w", err)
+		}
+	}
+
 	pkt := &proto.Packet{
 		Type: proto.TypeSDF,
-		Data: data,
+		Data: encrypted,
 	}
 
 	sdf, err := pkt.Build()

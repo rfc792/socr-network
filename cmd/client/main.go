@@ -25,7 +25,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"socr/challenge"
-	"socr/challenge/scanner"
 	"socr/relay"
 	"socr/transport"
 	"time"
@@ -33,7 +32,8 @@ import (
 
 const (
 	// PS's ed25519 public key
-	pubKey = "e27f276843a7479e9989654c58d0d39a72909f1c4b41e5fda5f095400446a832"
+	// format: [ed25519 public key:32][x25519 public key:32]
+	pubKey = "73801786b73b04653835c6349c58ecb711386bec1456c0e243f88daa6f452bef7d334571cfb713df4f8ce1832b62490dd6942ea3e51282763b06cf8a40a05e2d"
 )
 
 func sessionHandler(sess *transport.Session) {
@@ -87,40 +87,48 @@ func main() {
 	}
 
 	// start scanner for find S
-	ch := make(chan string, 100)
+	/*ch := make(chan string, 100)
 	sCfg := &scanner.Config{
 		Rate:     10,
 		CIDRs:    []string{"127.0.0.1/32"},
 		ResultCh: ch,
-		PubKey:   ed25519.PublicKey(pub),
+		PubKey:   ed25519.PublicKey(pub[:32]),
 	}
 
 	err = sCfg.Start()
 	if err != nil {
 		fmt.Printf("(-) scanner error: %s\n", err.Error())
 		return
+	}*/
+
+	/*for {
+	addr := <-ch*/
+	//fmt.Printf("(+) the scanner found S: %s\n", addr)
+
+	id, port, err := challenge.Request("127.0.0.1", ed25519.PublicKey(pub[:32]))
+	if err != nil {
+		fmt.Printf("(-) challenge request error: %s\n", err.Error())
+		//continue
+		return
+	}
+	fmt.Printf("(+) accepted challenge reqeust: id=%x, port=%d\n", id, port)
+
+	cCfg := &transport.Config{
+		Addr:   "127.0.0.1",
+		Port:   port,
+		ID:     id,
+		PubKey: pub[32:],
 	}
 
-	for {
-		addr := <-ch
-		fmt.Printf("(+) the scanner found S: %s\n", addr)
-
-		id, port, err := challenge.Request(addr, sCfg.PubKey)
-		if err != nil {
-			fmt.Printf("(-) challenge request error: %s\n", err.Error())
-			continue
-		}
-
-		fmt.Printf("(+) accepted challenge reqeust: id=%x, port=%d\n", id, port)
-		sess, err := transport.Connect(addr, port, id)
-		if err != nil {
-			fmt.Printf("(-) transport connect error: %s\n", err.Error())
-			continue
-		}
-
-		//go startRelay(port)
-		fmt.Printf("(+) connected transport server\n")
-
-		sessionHandler(sess)
+	sess, err := cCfg.Connect()
+	if err != nil {
+		fmt.Printf("(-) transport connect error: %s\n", err.Error())
+		//continue
+		return
 	}
+	fmt.Printf("(+) connected transport server\n")
+	//go startRelay(port)
+
+	sessionHandler(sess)
+	//}
 }

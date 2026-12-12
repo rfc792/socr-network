@@ -29,7 +29,8 @@ import (
 
 const (
 	ListenPort = 8080
-	privKey    = "bbc705686c76ee2ec994d2bb411f33c68f9fb336c5adef61b413baa702e9b24be27f276843a7479e9989654c58d0d39a72909f1c4b41e5fda5f095400446a832"
+	// format: [ed25519 private key:64][x25519 private key:32][x25519 public key:32]
+	privKey = "d0e8d390809d984c3397fdf6898b369f010304cf6761fe4a22d41dc1775f76a973801786b73b04653835c6349c58ecb711386bec1456c0e243f88daa6f452bef8ace6a85aa5c0096da9788c41fb90d2e788dbbaaad2e0b19b9e17a39ba5d00837d334571cfb713df4f8ce1832b62490dd6942ea3e51282763b06cf8a40a05e2d"
 )
 
 func handler(sess *transport.Session) {
@@ -57,11 +58,20 @@ func handler(sess *transport.Session) {
 func main() {
 	priv, err := hex.DecodeString(privKey)
 	if err != nil {
-		fmt.Printf("decode to string error: %s\n", err.Error())
+		fmt.Printf("hex decode strign error: %s\n", err.Error())
 		return
+	} else if len(priv) != 128 {
+		fmt.Printf("invalid private key length: %d\n", len(priv))
+	}
+
+	cfg := &ps.Config{
+		Port:    ListenPort,
+		Handler: handler,
+		PubKey:  priv[96:128],
+		PrivKey: priv[64:96],
 	}
 
 	go transport.MaintainSessions()
-	go ps.Listen(ListenPort, handler)
-	challenge.Listen(ListenPort, ed25519.PrivateKey(priv))
+	go cfg.Listen()
+	challenge.Listen(ListenPort, ed25519.PrivateKey(priv[:64]))
 }
