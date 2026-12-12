@@ -10,6 +10,9 @@ C: S에 연결하는 주체 입니다.
 1. 클라이언트들은 외부 의존성 없이, S가 존재할 가능성이 높은 CIDR 대역이나 무작위 IPv4 주소를 스캔하고 챌린지 요청을 보내어 서버를 자율적으로 탐색합니다.
 2. PS와 CR은 프로토콜 수준에서 서로 구별할수 없습니다.
 3. PS는 CR과 C를 구별할수 없습니다.
+
+root@myserver1:~/socr-network-main/cmd/ps# go run main.go
+how are you?
 */
 
 package main

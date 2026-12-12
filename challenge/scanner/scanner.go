@@ -99,7 +99,7 @@ func waitingClose(ctx context.Context, conn *icmp.PacketConn) {
 }
 
 func listenICMP(ctx context.Context, pubKey ed25519.PublicKey, resultCh chan string) error {
-	conn, err := icmp.ListenPacket("ipv4:icmp", "0.0.0.0")
+	conn, err := icmp.ListenPacket("ip4:icmp", "0.0.0.0")
 	if err != nil {
 		return fmt.Errorf("listen packet error: %w", err)
 	}
@@ -167,21 +167,22 @@ func (cfg *Config) Start() error {
 		return fmt.Errorf("parse cidrs error: %w", err)
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
+	cfg.listenerCancel = cancel
+
+	go listenICMP(ctx, cfg.PubKey, cfg.ResultCh)
+
 	pid := int(C.init_icmp_filter(
 		(*C.uint32_t)(unsafe.Pointer(&ips[0])),
 		(*C.uint8_t)(unsafe.Pointer(&cidrs[0])),
 		C.size_t(len(ips)), C.uint(cfg.Rate),
 	))
 	if pid < 0 {
+		cfg.listenerCancel()
 		return errors.New("init icmp filter error")
 	}
 
 	cfg.icmpFilterPID = pid
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cfg.listenerCancel = cancel
-
-	go listenICMP(ctx, cfg.PubKey, cfg.ResultCh)
 
 	return nil
 }

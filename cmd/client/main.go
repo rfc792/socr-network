@@ -10,6 +10,13 @@ C: S에 연결하는 주체 입니다.
 1. 클라이언트들은 외부 의존성 없이, S가 존재할 가능성이 높은 CIDR 대역이나 무작위 IPv4 주소를 스캔하고 챌린지 요청을 보내어 서버를 자율적으로 탐색합니다.
 2. PS와 CR은 프로토콜 수준에서 서로 구별할수 없습니다.
 3. PS는 CR과 C를 구별할수 없습니다.
+
+root@myserver1:~/socr-network-main/cmd/client# go run main.go
+(+) the scanner found S: 127.0.0.1
+(+) accepted challenge reqeust: id=2b6307fc5a9055619d0f6765b7ffdd0b9372673b82191c546687c37f606362ebbaa54f385be93059b42db1c6c63f69ffdbde6b564b022cd165dab49711520aa9, port=8080
+(+) connected transport server
+message sent
+i am good, thank you!
 */
 package main
 
@@ -82,7 +89,7 @@ func main() {
 	// start scanner for find S
 	ch := make(chan string, 100)
 	sCfg := &scanner.Config{
-		Rate:     100,
+		Rate:     10,
 		CIDRs:    []string{"127.0.0.1/32"},
 		ResultCh: ch,
 		PubKey:   ed25519.PublicKey(pub),
@@ -117,9 +124,3 @@ func main() {
 		sessionHandler(sess)
 	}
 }
-
-/*
-@rfc792 ➜ /workspaces/socr-network/cmd/client (main) $ go run main.go
-2026/12/10 21:50:23 [+] accepted challenge reqeust: id=a6483209cd89cd52f78a545f1b4db659e969fae32c4c57b11380f86614bf6629d433f752c9d689aadabdfd0e589010ffd79995152630bd141ec22d17c49794ab, port=8080
-message sent
-*/
