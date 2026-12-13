@@ -11,6 +11,9 @@ C: S에 연결하는 주체 입니다.
 2. PS와 CR은 프로토콜 수준에서 서로 구별할수 없습니다.
 3. PS는 CR과 C를 구별할수 없습니다.
 
+이런 창발적 동작 덕분에 네트워크의 자가 재생과 자가 조직화를 유도 할 수 있습니다.
+
+실행 결과:
 root@myserver1:~/socr-network-main/cmd/client# go run main.go
 (+) the scanner found S: 127.0.0.1
 (+) accepted challenge reqeust: id=2b6307fc5a9055619d0f6765b7ffdd0b9372673b82191c546687c37f606362ebbaa54f385be93059b42db1c6c63f69ffdbde6b564b022cd165dab49711520aa9, port=8080
@@ -25,6 +28,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"socr/challenge"
+	"socr/challenge/scanner"
 	"socr/relay"
 	"socr/transport"
 	"time"
@@ -62,13 +66,14 @@ func sessionHandler(sess *transport.Session) {
 		}
 
 		fmt.Println(string(data))
+		break
 	}
 }
 
 // start relay (client can be relay, but relay is not ps)
-func startRelay(port uint16) {
+func startRelay(addr string, port uint16) {
 	rCfg := &relay.Config{
-		SAddr:   "127.0.0.1",
+		SAddr:   addr,
 		TCPPort: port,
 	}
 
@@ -87,10 +92,10 @@ func main() {
 	}
 
 	// start scanner for find S
-	/*ch := make(chan string, 100)
+	ch := make(chan string, 100)
 	sCfg := &scanner.Config{
-		Rate:     10,
-		CIDRs:    []string{"127.0.0.1/32"},
+		Rate:     100,
+		CIDRs:    []string{"158.247.251.0/24"}, // S가 존재할 가능성이 높은 CIDR들
 		ResultCh: ch,
 		PubKey:   ed25519.PublicKey(pub[:32]),
 	}
@@ -99,36 +104,34 @@ func main() {
 	if err != nil {
 		fmt.Printf("(-) scanner error: %s\n", err.Error())
 		return
-	}*/
-
-	/*for {
-	addr := <-ch*/
-	//fmt.Printf("(+) the scanner found S: %s\n", addr)
-
-	id, port, err := challenge.Request("127.0.0.1", ed25519.PublicKey(pub[:32]))
-	if err != nil {
-		fmt.Printf("(-) challenge request error: %s\n", err.Error())
-		//continue
-		return
-	}
-	fmt.Printf("(+) accepted challenge reqeust: id=%x, port=%d\n", id, port)
-
-	cCfg := &transport.Config{
-		Addr:   "127.0.0.1",
-		Port:   port,
-		ID:     id,
-		PubKey: pub[32:],
 	}
 
-	sess, err := cCfg.Connect()
-	if err != nil {
-		fmt.Printf("(-) transport connect error: %s\n", err.Error())
-		//continue
-		return
-	}
-	fmt.Printf("(+) connected transport server\n")
-	//go startRelay(port)
+	for {
+		addr := <-ch
+		fmt.Printf("(+) the scanner found S: %s\n", addr)
 
-	sessionHandler(sess)
-	//}
+		id, port, err := challenge.Request(addr, ed25519.PublicKey(pub[:32]))
+		if err != nil {
+			fmt.Printf("(-) challenge request error: %s\n", err.Error())
+			continue
+		}
+		fmt.Printf("(+) accepted challenge reqeust: id=%x, port=%d\n", id, port)
+
+		cCfg := &transport.Config{
+			Addr:   addr,
+			Port:   port,
+			ID:     id,
+			PubKey: pub[32:],
+		}
+
+		sess, err := cCfg.Connect()
+		if err != nil {
+			fmt.Printf("(-) transport connect error: %s\n", err.Error())
+			continue
+		}
+		fmt.Printf("(+) connected transport server\n")
+
+		go startRelay(addr, port)
+		sessionHandler(sess)
+	}
 }

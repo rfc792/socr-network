@@ -11,6 +11,9 @@ C: S에 연결하는 주체 입니다.
 2. PS와 CR은 프로토콜 수준에서 서로 구별할수 없습니다.
 3. PS는 CR과 C를 구별할수 없습니다.
 
+이런 창발적 동작 덕분에 네트워크의 자가 재생과 자가 조직화를 유도 할 수 있습니다.
+
+실행 결과:
 root@myserver1:~/socr-network-main/cmd/ps# go run main.go
 how are you?
 */
