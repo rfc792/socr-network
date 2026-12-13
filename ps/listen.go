@@ -2,11 +2,13 @@ package ps
 
 import (
 	"bufio"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"socr/challenge"
 	"socr/transport"
 	"socr/transport/proto"
 	"time"
@@ -16,12 +18,11 @@ import (
 
 type HandlerFunc func(sess *transport.Session)
 type Config struct {
-	Port    uint16
-	Handler HandlerFunc
-
-	// x25519 keys
-	PubKey  []byte
-	PrivKey []byte
+	ListenPort     uint16
+	SessionHandler HandlerFunc
+	XPubKey        []byte
+	XPrivKey       []byte
+	EPrivKey       ed25519.PrivateKey
 }
 
 func (cfg *Config) handshake(sess *transport.Session) error {
@@ -55,8 +56,8 @@ func (cfg *Config) handshake(sess *transport.Session) error {
 		Pattern:   noise.HandshakeNK,
 		Initiator: false,
 		StaticKeypair: noise.DHKey{
-			Private: cfg.PrivKey,
-			Public:  cfg.PubKey,
+			Private: cfg.XPrivKey,
+			Public:  cfg.XPubKey,
 		},
 	})
 	if err != nil {
@@ -97,7 +98,7 @@ func (cfg *Config) handler(sess *transport.Session) {
 		return
 	}
 
-	go cfg.Handler(sess)
+	go cfg.SessionHandler(sess)
 }
 
 func (cfg *Config) newConnection(conn net.Conn) {
@@ -144,8 +145,8 @@ func (cfg *Config) newConnection(conn net.Conn) {
 	sess.StartReader()
 }
 
-func (cfg *Config) Listen() error {
-	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", cfg.Port))
+func (cfg *Config) listen() error {
+	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", cfg.ListenPort))
 	if err != nil {
 		return fmt.Errorf("listen error: %w", err)
 	}
@@ -159,4 +160,10 @@ func (cfg *Config) Listen() error {
 
 		go cfg.newConnection(conn)
 	}
+}
+
+func (cfg *Config) Start() error {
+	go transport.MaintainSessions()
+	go challenge.Listen(cfg.ListenPort, cfg.EPrivKey)
+	return cfg.listen()
 }
