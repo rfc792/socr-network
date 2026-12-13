@@ -123,7 +123,14 @@ func (cfg *Config) newConnection(conn net.Conn) {
 	sess := transport.FindSession(pkt.ID)
 	if sess == nil {
 		return
-	} else if sess.IsConnected() {
+	}
+
+	sess.ConnectedMu.Lock()
+	if sess.Connected || sess.Conn != nil {
+		sess.ConnectedMu.Unlock()
+		return
+	} else if !sess.Connected && time.Since(sess.Created) >= 10*time.Second {
+		sess.ConnectedMu.Unlock()
 		return
 	}
 
@@ -131,6 +138,7 @@ func (cfg *Config) newConnection(conn net.Conn) {
 	sess.Reader = bufio.NewReader(conn)
 	sess.Connected = true
 	sess.Handshake = true
+	sess.ConnectedMu.Unlock()
 
 	go cfg.handler(sess)
 	sess.StartReader()

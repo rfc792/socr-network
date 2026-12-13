@@ -24,7 +24,8 @@ type Session struct {
 	Conn   net.Conn
 	Reader *bufio.Reader
 
-	DRCF    DRCFState
+	DRCF DRCFState
+
 	sendMu  sync.Mutex
 	writeMu sync.Mutex
 
@@ -143,10 +144,12 @@ func MaintainSessions() {
 	for {
 		sessMu.Lock()
 		for id, sess := range sessions {
+			sess.ConnectedMu.Lock()
 			// the session timeout is 10 second!
-			if !sess.IsConnected() && time.Since(sess.Created) >= 10*time.Second {
+			if !sess.Connected && time.Since(sess.Created) >= 10*time.Second {
 				delete(sessions, id)
 			}
+			sess.ConnectedMu.Unlock()
 		}
 		sessMu.Unlock()
 

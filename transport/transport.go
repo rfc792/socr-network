@@ -15,14 +15,10 @@ const (
 	maxDataLength = 1024 * 1024 // 1MB
 )
 
-func (sess *Session) writeAll(data []byte) error {
+func (sess *Session) SendDRCF(hash [32]byte) error {
 	sess.writeMu.Lock()
 	defer sess.writeMu.Unlock()
 
-	return utils.WriteAll(sess.Conn, data)
-}
-
-func (sess *Session) SendDRCF(hash [32]byte) error {
 	var err error
 	encrypted := hash[:]
 	if !sess.isHandshake() {
@@ -42,7 +38,42 @@ func (sess *Session) SendDRCF(hash [32]byte) error {
 		return fmt.Errorf("drcf packet build error: %w", err)
 	}
 
-	err = sess.writeAll(buf)
+	err = utils.WriteAll(sess.Conn, buf)
+	if err != nil {
+		return fmt.Errorf("write all error: %w", err)
+	}
+
+	return nil
+}
+
+func (sess *Session) sendSDF(data []byte) error {
+	sess.writeMu.Lock()
+	defer sess.writeMu.Unlock()
+
+	if len(data) == 0 || len(data) > maxDataLength {
+		return errors.New("invalid data length")
+	}
+
+	var err error
+	encrypted := data
+	if !sess.isHandshake() {
+		encrypted, err = sess.SCS.Encrypt(nil, nil, data)
+		if err != nil {
+			return fmt.Errorf("encrypt error: %w", err)
+		}
+	}
+
+	pkt := &proto.Packet{
+		Type: proto.TypeSDF,
+		Data: encrypted,
+	}
+
+	sdf, err := pkt.Build()
+	if err != nil {
+		return fmt.Errorf("packet build error: %w", err)
+	}
+
+	err = utils.WriteAll(sess.Conn, sdf)
 	if err != nil {
 		return fmt.Errorf("write all error: %w", err)
 	}
@@ -166,38 +197,16 @@ func (sess *Session) Send(data []byte) error {
 	sess.sendMu.Lock()
 	defer sess.sendMu.Unlock()
 
-	if len(data) == 0 || len(data) > maxDataLength {
-		return errors.New("invalid data length")
-	}
-
 	if !sess.IsConnected() {
 		return errors.New("not connected")
 	}
 
-	var err error
-	encrypted := data
-	if !sess.isHandshake() {
-		encrypted, err = sess.SCS.Encrypt(nil, nil, data)
-		if err != nil {
-			return fmt.Errorf("encrypt error: %w", err)
-		}
-	}
-
-	pkt := &proto.Packet{
-		Type: proto.TypeSDF,
-		Data: encrypted,
-	}
-
-	sdf, err := pkt.Build()
-	if err != nil {
-		return fmt.Errorf("packet build error: %w", err)
-	}
-
 	sess.waitDRCF(sha256.Sum256(data))
-	err = sess.writeAll(sdf)
+
+	err := sess.sendSDF(data)
 	if err != nil {
 		sess.Close()
-		return fmt.Errorf("write sdf packet error: %w", err)
+		return fmt.Errorf("send sdf error: %w", err)
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
