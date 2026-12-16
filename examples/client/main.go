@@ -24,6 +24,7 @@ i am good, thank you!
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/hex"
 	"fmt"
@@ -55,6 +56,10 @@ func sessionHandler(sess *transport.Session) {
 	for {
 		n := sess.ReadAvailable()
 		if n == 0 {
+			if !sess.IsConnected() {
+				return
+			}
+
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
@@ -71,17 +76,18 @@ func sessionHandler(sess *transport.Session) {
 }
 
 // start relay (client can be relay, but relay is not ps)
-func startRelay(addr string, port uint16) {
-	rCfg := &relay.Config{
+func startRelay(addr string, port uint16) (context.CancelFunc, error) {
+	cfg := &relay.Config{
 		SAddr:   addr,
 		TCPPort: port,
 	}
 
-	err := rCfg.Start()
+	cancel, err := cfg.Start()
 	if err != nil {
-		fmt.Printf("start relay error: %s\n", err.Error())
-		return
+		return nil, fmt.Errorf("start relay error: %w", err)
 	}
+
+	return cancel, nil
 }
 
 func main() {
@@ -94,7 +100,7 @@ func main() {
 	// start scanner for find S
 	ch := make(chan string, 100)
 	sCfg := &scanner.Config{
-		Rate:     100,
+		Delay:    100,
 		CIDRs:    []string{"158.247.251.0/24"}, // S가 존재할 가능성이 높은 CIDR들
 		ResultCh: ch,
 		PubKey:   ed25519.PublicKey(pub[:32]),
@@ -131,7 +137,14 @@ func main() {
 		}
 		fmt.Printf("(+) connected transport server\n")
 
-		go startRelay(addr, port)
+		cancel, err := startRelay(addr, port)
+		if err != nil {
+			fmt.Printf("(-) start relay error: %s\n", err.Error())
+		}
+
 		sessionHandler(sess)
+		if err == nil {
+			cancel()
+		}
 	}
 }

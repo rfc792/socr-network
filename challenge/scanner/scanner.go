@@ -21,7 +21,7 @@ import (
 )
 
 type Config struct {
-	Rate     uint
+	Delay    uint
 	CIDRs    []string
 	ResultCh chan string
 	PubKey   ed25519.PublicKey
@@ -175,7 +175,7 @@ func (cfg *Config) Start() error {
 	pid := int(C.init_icmp_filter(
 		(*C.uint32_t)(unsafe.Pointer(&ips[0])),
 		(*C.uint8_t)(unsafe.Pointer(&cidrs[0])),
-		C.size_t(len(ips)), C.uint(cfg.Rate),
+		C.size_t(len(ips)), C.uint(cfg.Delay),
 	))
 	if pid < 0 {
 		cfg.listenerCancel()

@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -13,7 +14,13 @@ type Config struct {
 	TCPPort uint16
 }
 
-func (cfg *Config) newTCPConnection(client net.Conn) {
+func waitingTCPClose(ctx context.Context, server net.Conn, client net.Conn) {
+	<-ctx.Done()
+	server.Close()
+	client.Close()
+}
+
+func (cfg *Config) newTCPConnection(ctx context.Context, client net.Conn) {
 	defer client.Close()
 
 	server, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", cfg.SAddr, cfg.TCPPort), 10*time.Second)
@@ -22,18 +29,28 @@ func (cfg *Config) newTCPConnection(client net.Conn) {
 	}
 	defer server.Close()
 
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	go waitingTCPClose(ctx, server, client)
+
 	go io.Copy(client, server)
 	io.Copy(server, client)
 }
 
-func (cfg *Config) initTCPRelay(ln net.Listener) {
+func (cfg *Config) initTCPRelay(ctx context.Context, ln net.Listener) {
+	defer ln.Close()
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+
 			continue
 		}
 
-		go cfg.newTCPConnection(conn)
+		go cfg.newTCPConnection(ctx, conn)
 	}
 }
 
@@ -62,11 +79,15 @@ func (cfg *Config) newUDPConnection(conn net.PacketConn, data []byte, addr net.A
 	}
 }
 
-func (cfg *Config) initUDPRelay(conn net.PacketConn) {
+func (cfg *Config) initUDPRelay(ctx context.Context, conn net.PacketConn) {
 	buf := make([]byte, 256)
 	for {
 		n, addr, err := conn.ReadFrom(buf)
 		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+
 			continue
 		}
 
@@ -77,20 +98,29 @@ func (cfg *Config) initUDPRelay(conn net.PacketConn) {
 	}
 }
 
-func (cfg *Config) Start() error {
+func waitingCancel(ctx context.Context, tcpLn net.Listener, udpConn net.PacketConn) {
+	<-ctx.Done()
+	tcpLn.Close()
+	udpConn.Close()
+}
+
+func (cfg *Config) Start() (context.CancelFunc, error) {
 	tcpLn, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", cfg.TCPPort))
 	if err != nil {
-		return fmt.Errorf("tcp listen error: %w", err)
+		return nil, fmt.Errorf("tcp listen error: %w", err)
 	}
 
 	udpConn, err := net.ListenPacket("udp", "0.0.0.0:2222")
 	if err != nil {
 		tcpLn.Close()
-		return fmt.Errorf("udp listen packet error: %w", err)
+		return nil, fmt.Errorf("udp listen packet error: %w", err)
 	}
 
-	go cfg.initTCPRelay(tcpLn)
-	go cfg.initUDPRelay(udpConn)
+	ctx, cancel := context.WithCancel(context.Background())
+	go waitingCancel(ctx, tcpLn, udpConn)
 
-	return nil
+	go cfg.initTCPRelay(ctx, tcpLn)
+	go cfg.initUDPRelay(ctx, udpConn)
+
+	return cancel, nil
 }

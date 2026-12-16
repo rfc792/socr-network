@@ -37,7 +37,7 @@ static void send_icmp_request(uint32_t addr) {
     sendto(s, buf, sizeof(struct icmphdr), 0, (struct sockaddr *)&sin, sizeof(sin));
 }
 
-static void start_icmp_scan(uint32_t ip, uint8_t cidr, unsigned int rate) {
+static void start_icmp_scan(uint32_t ip, uint8_t cidr, unsigned int delay) {
     if (cidr > 32) return; // invalid cidr
 
     uint32_t mask = cidr;
@@ -48,11 +48,11 @@ static void start_icmp_scan(uint32_t ip, uint8_t cidr, unsigned int rate) {
     uint32_t end = ip | ~mask;
     for (uint64_t ci = ip & mask; ci <= end; ci++) {
         send_icmp_request((uint32_t)ci);
-        usleep(rate);
+        usleep(delay);
     }
 }
 
-static void start_icmp_filter(uint32_t *ips, uint8_t *cidrs, size_t length, unsigned int rate) {
+static void start_icmp_filter(uint32_t *ips, uint8_t *cidrs, size_t length, unsigned int delay) {
     struct icmphdr *icmph = (struct icmphdr *)buf;
     icmph->type = ICMP_ECHO;
     icmph->un.echo.id = htons(2222);
@@ -60,18 +60,18 @@ static void start_icmp_filter(uint32_t *ips, uint8_t *cidrs, size_t length, unsi
     icmph->checksum = htons(checksum(buf, sizeof(struct icmphdr)));
 
     for (int i = 0; i < length; i++) {
-        start_icmp_scan(ips[i], cidrs[i], rate);
-        usleep(rate);
+        start_icmp_scan(ips[i], cidrs[i], delay);
+        usleep(delay);
     }
 }
 
-int init_icmp_filter(uint32_t *ips, uint8_t *cidrs, size_t length, unsigned int rate) {
+int init_icmp_filter(uint32_t *ips, uint8_t *cidrs, size_t length, unsigned int delay) {
     s = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
     if (s < 0) return -1;
     
     int pid = fork();
     if (pid == 0) {
-        start_icmp_filter(ips, cidrs, length, rate);
+        start_icmp_filter(ips, cidrs, length, delay);
         close(s);
         _exit(0);
     }
