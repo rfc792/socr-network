@@ -66,7 +66,7 @@ func (cfg *Config) handshake(sess *Session) error {
 		return fmt.Errorf("read error: %w", err)
 	}
 
-	_, sess.SCS, sess.RCS, err = client.ReadMessage(nil, data2)
+	_, sess.SendState.SCS, sess.RCS, err = client.ReadMessage(nil, data2)
 	if err != nil {
 		return fmt.Errorf("read handshake error: %w", err)
 	}
@@ -76,9 +76,9 @@ func (cfg *Config) handshake(sess *Session) error {
 		return fmt.Errorf("send drcf error: %w", err)
 	}
 
-	sess.HandshakeMu.Lock()
-	sess.Handshake = false
-	sess.HandshakeMu.Unlock()
+	sess.State.Mu.Lock()
+	sess.State.Handshake = false
+	sess.State.Mu.Unlock()
 
 	return nil
 }
@@ -107,10 +107,12 @@ func (cfg *Config) Connect() (*Session, error) {
 	}
 
 	sess := &Session{
-		Conn:      conn,
-		Reader:    bufio.NewReader(conn),
-		Connected: true,
-		Handshake: true,
+		Conn:       conn,
+		ConnReader: bufio.NewReader(conn),
+		State: State{
+			Connected: true,
+			Handshake: true,
+		},
 	}
 
 	go sess.StartReader()

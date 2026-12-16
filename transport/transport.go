@@ -16,13 +16,13 @@ const (
 )
 
 func (sess *Session) SendDRCF(hash [32]byte) error {
-	sess.writeMu.Lock()
-	defer sess.writeMu.Unlock()
+	sess.SendState.cryptoMu.Lock()
+	defer sess.SendState.cryptoMu.Unlock()
 
 	var err error
 	encrypted := hash[:]
 	if !sess.isHandshake() {
-		encrypted, err = sess.SCS.Encrypt(nil, nil, hash[:])
+		encrypted, err = sess.SendState.SCS.Encrypt(nil, nil, hash[:])
 		if err != nil {
 			return fmt.Errorf("encrypt error: %w", err)
 		}
@@ -47,8 +47,8 @@ func (sess *Session) SendDRCF(hash [32]byte) error {
 }
 
 func (sess *Session) sendSDF(data []byte) error {
-	sess.writeMu.Lock()
-	defer sess.writeMu.Unlock()
+	sess.SendState.cryptoMu.Lock()
+	defer sess.SendState.cryptoMu.Unlock()
 
 	if len(data) == 0 || len(data) > maxDataLength {
 		return errors.New("invalid data length")
@@ -57,7 +57,7 @@ func (sess *Session) sendSDF(data []byte) error {
 	var err error
 	encrypted := data
 	if !sess.isHandshake() {
-		encrypted, err = sess.SCS.Encrypt(nil, nil, data)
+		encrypted, err = sess.SendState.SCS.Encrypt(nil, nil, data)
 		if err != nil {
 			return fmt.Errorf("encrypt error: %w", err)
 		}
@@ -88,7 +88,7 @@ func (sess *Session) StartReader() {
 	defer sess.Close()
 
 	for {
-		t, err := sess.Reader.Peek(1)
+		t, err := sess.ConnReader.Peek(1)
 		if err != nil {
 			return
 		}
@@ -97,7 +97,7 @@ func (sess *Session) StartReader() {
 		case proto.TypeSDF:
 			{
 				// [type:1][data length:4][data:n]
-				header, err := sess.Reader.Peek(5)
+				header, err := sess.ConnReader.Peek(5)
 				if err != nil {
 					return
 				}
@@ -108,7 +108,7 @@ func (sess *Session) StartReader() {
 				}
 
 				buf := make([]byte, 5+length)
-				_, err = io.ReadFull(sess.Reader, buf)
+				_, err = io.ReadFull(sess.ConnReader, buf)
 				if err != nil {
 					return
 				}
@@ -136,7 +136,7 @@ func (sess *Session) StartReader() {
 		case proto.TypeDRCF:
 			{
 				buf := make([]byte, 33+16)
-				_, err = io.ReadFull(sess.Reader, buf)
+				_, err = io.ReadFull(sess.ConnReader, buf)
 				if err != nil {
 					return
 				}
@@ -167,10 +167,10 @@ func (sess *Session) StartReader() {
 }
 
 func (sess *Session) ReadAvailable() int {
-	sess.readBufMu.Lock()
-	defer sess.readBufMu.Unlock()
+	sess.Reader.mu.Lock()
+	defer sess.Reader.mu.Unlock()
 
-	return sess.readBuf.Len()
+	return sess.Reader.buffer.Len()
 }
 
 func (sess *Session) Read(n int) ([]byte, error) {
@@ -178,24 +178,24 @@ func (sess *Session) Read(n int) ([]byte, error) {
 		return nil, errors.New("invalid length")
 	}
 
-	sess.readBufMu.Lock()
-	defer sess.readBufMu.Unlock()
+	sess.Reader.mu.Lock()
+	defer sess.Reader.mu.Unlock()
 
-	if !sess.IsConnected() && sess.readBuf.Len() <= 0 {
+	if !sess.IsConnected() && sess.Reader.buffer.Len() <= 0 {
 		return nil, errors.New("not connected and no data")
-	} else if sess.readBuf.Len() < n {
-		return nil, fmt.Errorf("max length is %d", sess.readBuf.Len())
+	} else if sess.Reader.buffer.Len() < n {
+		return nil, fmt.Errorf("max length is %d", sess.Reader.buffer.Len())
 	}
 
 	buf := make([]byte, n)
-	sess.readBuf.Read(buf)
+	sess.Reader.buffer.Read(buf)
 
 	return buf, nil
 }
 
 func (sess *Session) Send(data []byte) error {
-	sess.sendMu.Lock()
-	defer sess.sendMu.Unlock()
+	sess.SendState.sendMu.Lock()
+	defer sess.SendState.sendMu.Unlock()
 
 	if !sess.IsConnected() {
 		return errors.New("not connected")
@@ -211,7 +211,7 @@ func (sess *Session) Send(data []byte) error {
 
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if sess.checkDRCFState() {
+		if sess.checkDRCF() {
 			return nil
 		}
 

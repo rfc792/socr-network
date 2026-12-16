@@ -80,7 +80,7 @@ func (cfg *Config) handshake(sess *transport.Session) error {
 	}
 
 	sess.RCS = rcs
-	sess.SCS = scs
+	sess.SendState.SCS = scs
 
 	err = sess.Send(data2)
 	if err != nil {
@@ -126,20 +126,20 @@ func (cfg *Config) newConnection(conn net.Conn) {
 		return
 	}
 
-	sess.ConnectedMu.Lock()
-	if sess.Connected || sess.Conn != nil {
-		sess.ConnectedMu.Unlock()
+	sess.State.Mu.Lock()
+	if sess.State.Connected || sess.Conn != nil {
+		sess.State.Mu.Unlock()
 		return
-	} else if !sess.Connected && time.Since(sess.Created) >= 10*time.Second {
-		sess.ConnectedMu.Unlock()
+	} else if !sess.State.Connected && time.Since(sess.State.Created) >= 10*time.Second {
+		sess.State.Mu.Unlock()
 		return
 	}
 
 	sess.Conn = conn
-	sess.Reader = bufio.NewReader(conn)
-	sess.Connected = true
-	sess.Handshake = true
-	sess.ConnectedMu.Unlock()
+	sess.ConnReader = bufio.NewReader(conn)
+	sess.State.Connected = true
+	sess.State.Handshake = true
+	sess.State.Mu.Unlock()
 
 	go cfg.handler(sess)
 	sess.StartReader()
