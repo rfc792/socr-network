@@ -37,6 +37,7 @@ const (
 
 func handler(sess *transport.Session) {
 	defer sess.Close()
+	fmt.Println(hex.EncodeToString(sess.RestorePubKey[:]))
 	for {
 		n := sess.ReadAvailable()
 		if n == 0 {

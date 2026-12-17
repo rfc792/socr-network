@@ -2,6 +2,8 @@ package transport
 
 import (
 	"bufio"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -83,6 +85,56 @@ func (cfg *Config) handshake(sess *Session) error {
 	return nil
 }
 
+// 세션 복구용 RSTRK 패킷을 전송후 DRCF 패킷을 받는 함수!
+func (sess *Session) doRSTRK() error {
+	sess.SendState.cryptoMu.Lock()
+	defer sess.SendState.cryptoMu.Unlock()
+
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return fmt.Errorf("ed25519 generate key error: %w", err)
+	}
+
+	copy(sess.RestorePubKey[:], pub)
+	copy(sess.RestorePrivKey[:], priv)
+
+	encrypted, err := sess.SendState.SCS.Encrypt(nil, nil, sess.RestorePubKey[:])
+	if err != nil {
+		return fmt.Errorf("encrypt error: %w", err)
+	}
+
+	pkt := &proto.Packet{
+		Type: proto.TypeRSTRK,
+	}
+	copy(pkt.RestoreKey[:], encrypted)
+
+	buf, err := pkt.Build()
+	if err != nil {
+		return fmt.Errorf("build packet error: %w", err)
+	}
+
+	sess.waitDRCF(sha256.Sum256(sess.RestorePubKey[:]))
+	err = utils.WriteAll(sess.Conn, buf)
+	if err != nil {
+		return fmt.Errorf("write error: %w", err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if sess.checkDRCF() {
+			return nil
+		}
+
+		if !sess.IsConnected() {
+			return errors.New("closed connection")
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	return fmt.Errorf("drcf timeout")
+}
+
 func (cfg *Config) Connect() (*Session, error) {
 	conn, err := net.Dial("tcp", fmt.Sprintf("%s:%d", cfg.Addr, cfg.Port))
 	if err != nil {
@@ -121,6 +173,12 @@ func (cfg *Config) Connect() (*Session, error) {
 		//fmt.Printf("(-) handshake error: %s\n", err.Error())
 		sess.Close()
 		return nil, fmt.Errorf("handshake error: %w", err)
+	}
+
+	err = sess.doRSTRK()
+	if err != nil {
+		sess.Close()
+		return nil, fmt.Errorf("do rstrk error: %w", err)
 	}
 
 	return sess, nil

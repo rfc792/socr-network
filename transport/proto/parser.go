@@ -49,6 +49,21 @@ func parseDRCF(buf []byte) (*Packet, error) {
 	return pkt, nil
 }
 
+// restore key packet
+// [type:1][public key:32+16]
+func parseRSTRK(buf []byte) (*Packet, error) {
+	if len(buf) != 49 {
+		return nil, fmt.Errorf("invalid packet size: %d/49", len(buf))
+	}
+
+	pkt := &Packet{
+		Type: buf[0],
+	}
+	copy(pkt.RestoreKey[:], buf[1:])
+
+	return pkt, nil
+}
+
 func Parse(buf []byte) (*Packet, error) {
 	if len(buf) < 1 {
 		return nil, fmt.Errorf("invalid packet length: %d/1", len(buf))
@@ -61,6 +76,8 @@ func Parse(buf []byte) (*Packet, error) {
 		return parseSDF(buf)
 	case TypeDRCF:
 		return parseDRCF(buf)
+	case TypeRSTRK:
+		return parseRSTRK(buf)
 	}
 
 	return nil, fmt.Errorf("unknown type: %d", buf[0])

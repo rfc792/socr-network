@@ -22,8 +22,9 @@ type State struct {
 
 	Created time.Time
 
-	Connected bool
-	Handshake bool
+	Connected     bool
+	Handshake     bool
+	ReceivedRSTRK bool
 
 	DRCF DRCFState
 }
@@ -47,6 +48,9 @@ type Session struct {
 	Reader    Reader
 	SendState SendState
 
+	RestorePubKey  [32]byte
+	RestorePrivKey [64]byte
+
 	RCS *noise.CipherState // read
 }
 
@@ -54,6 +58,13 @@ var (
 	sessMu   = sync.Mutex{}
 	sessions = make(map[[64]byte]*Session)
 )
+
+func (sess *Session) ReceivedRSTRK() bool {
+	sess.State.Mu.Lock()
+	defer sess.State.Mu.Unlock()
+
+	return sess.State.ReceivedRSTRK
+}
 
 func (sess *Session) IsConnected() bool {
 	sess.State.Mu.Lock()

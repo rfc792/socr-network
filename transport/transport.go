@@ -158,6 +158,39 @@ func (sess *Session) StartReader() {
 					return
 				}
 			}
+		case proto.TypeRSTRK:
+			{
+				if sess.isHandshake() || sess.ReceivedRSTRK() {
+					return
+				}
+
+				buf := make([]byte, 49)
+				_, err = io.ReadFull(sess.ConnReader, buf)
+				if err != nil {
+					return
+				}
+
+				pkt, err := proto.Parse(buf)
+				if err != nil {
+					return
+				}
+
+				rstk, err := sess.RCS.Decrypt(nil, nil, pkt.RestoreKey[:])
+				if err != nil {
+					return
+				}
+
+				copy(sess.RestorePubKey[:], rstk)
+
+				err = sess.SendDRCF(sha256.Sum256(rstk))
+				if err != nil {
+					return
+				}
+
+				sess.State.Mu.Lock()
+				sess.State.ReceivedRSTRK = true
+				sess.State.Mu.Unlock()
+			}
 		default:
 			{
 				return // breaked protocol

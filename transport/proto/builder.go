@@ -30,6 +30,14 @@ func (pkt *Packet) buildDRCF() ([]byte, error) {
 	return buf, nil
 }
 
+// [type:1][public key:32+16]
+func (pkt *Packet) buildRSTRK() ([]byte, error) {
+	buf := make([]byte, 49)
+	buf[0] = pkt.Type
+	copy(buf[1:], pkt.RestoreKey[:])
+	return buf, nil
+}
+
 func (pkt *Packet) Build() ([]byte, error) {
 	switch pkt.Type {
 	case TypeIF:
@@ -38,6 +46,8 @@ func (pkt *Packet) Build() ([]byte, error) {
 		return pkt.buildSDF()
 	case TypeDRCF:
 		return pkt.buildDRCF()
+	case TypeRSTRK:
+		return pkt.buildRSTRK()
 	}
 
 	return nil, fmt.Errorf("unknown type: %d", pkt.Type)

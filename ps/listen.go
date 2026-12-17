@@ -91,6 +91,7 @@ func (cfg *Config) handshake(sess *transport.Session) error {
 }
 
 func (cfg *Config) handler(sess *transport.Session) {
+	go sess.StartReader()
 	err := cfg.handshake(sess)
 	if err != nil {
 		//fmt.Printf("(-) handshake error: %s\n", err.Error())
@@ -98,39 +99,53 @@ func (cfg *Config) handler(sess *transport.Session) {
 		return
 	}
 
-	go cfg.SessionHandler(sess)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if sess.ReceivedRSTRK() {
+			go cfg.SessionHandler(sess)
+			return
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	sess.Close()
 }
 
 func (cfg *Config) newConnection(conn net.Conn) {
-	defer conn.Close()
-
 	buf := make([]byte, 65)
 	conn.SetDeadline(time.Now().Add(10 * time.Second))
 	_, err := io.ReadFull(conn, buf)
 	if err != nil {
+		conn.Close()
 		return
 	}
 	conn.SetDeadline(time.Time{})
 
 	pkt, err := proto.Parse(buf)
 	if err != nil {
+		conn.Close()
 		return
 	}
 
 	if pkt.Type != proto.TypeIF {
+		conn.Close()
 		return
 	}
 
 	sess := transport.FindSession(pkt.ID)
 	if sess == nil {
+		conn.Close()
 		return
 	}
 
 	sess.State.Mu.Lock()
 	if sess.State.Connected || sess.Conn != nil {
+		conn.Close()
 		sess.State.Mu.Unlock()
 		return
 	} else if !sess.State.Connected && time.Since(sess.State.Created) >= 10*time.Second {
+		conn.Close()
 		sess.State.Mu.Unlock()
 		return
 	}
@@ -139,10 +154,10 @@ func (cfg *Config) newConnection(conn net.Conn) {
 	sess.ConnReader = bufio.NewReader(conn)
 	sess.State.Connected = true
 	sess.State.Handshake = true
+	sess.State.ReceivedRSTRK = false
 	sess.State.Mu.Unlock()
 
-	go cfg.handler(sess)
-	sess.StartReader()
+	cfg.handler(sess)
 }
 
 func (cfg *Config) listen() error {
