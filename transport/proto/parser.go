@@ -64,6 +64,23 @@ func parseRSTRK(buf []byte) (*Packet, error) {
 	return pkt, nil
 }
 
+// [type:1][id:64][signature:64]
+// offsets: 0~1, 1~65, 65~129
+// TODO: replay 공격 방지를 위해 timestamp를 넣어야함!!!!!
+func parseRSTRQ(buf []byte) (*Packet, error) {
+	if len(buf) != 129 {
+		return nil, fmt.Errorf("invalid packet size: %d/129", len(buf))
+	}
+
+	pkt := &Packet{
+		Type: buf[0],
+	}
+	copy(pkt.ID[:], buf[1:65])
+	copy(pkt.Signature[:], buf[65:129])
+
+	return pkt, nil
+}
+
 func Parse(buf []byte) (*Packet, error) {
 	if len(buf) < 1 {
 		return nil, fmt.Errorf("invalid packet length: %d/1", len(buf))
@@ -78,6 +95,8 @@ func Parse(buf []byte) (*Packet, error) {
 		return parseDRCF(buf)
 	case TypeRSTRK:
 		return parseRSTRK(buf)
+	case TypeRSTRQ:
+		return parseRSTRQ(buf)
 	}
 
 	return nil, fmt.Errorf("unknown type: %d", buf[0])

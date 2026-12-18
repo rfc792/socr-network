@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"socr/transport/proto"
 	"socr/utils"
 	"time"
@@ -15,6 +16,7 @@ const (
 	maxDataLength = 1024 * 1024 // 1MB
 )
 
+// DRCF은 악성 릴레이가 SDF를 전송하지 않는 상황을 탐지하기 위해 보내는데 통신 장애도 탐지가 가능함.
 func (sess *Session) SendDRCF(hash [32]byte) error {
 	sess.SendState.cryptoMu.Lock()
 	defer sess.SendState.cryptoMu.Unlock()
@@ -38,7 +40,7 @@ func (sess *Session) SendDRCF(hash [32]byte) error {
 		return fmt.Errorf("drcf packet build error: %w", err)
 	}
 
-	err = utils.WriteAll(sess.Conn, buf)
+	err = utils.WriteAll(sess.Network.Conn, buf)
 	if err != nil {
 		return fmt.Errorf("write all error: %w", err)
 	}
@@ -73,7 +75,7 @@ func (sess *Session) sendSDF(data []byte) error {
 		return fmt.Errorf("packet build error: %w", err)
 	}
 
-	err = utils.WriteAll(sess.Conn, sdf)
+	err = utils.WriteAll(sess.Network.Conn, sdf)
 	if err != nil {
 		return fmt.Errorf("write all error: %w", err)
 	}
@@ -81,14 +83,29 @@ func (sess *Session) sendSDF(data []byte) error {
 	return nil
 }
 
+func (sess *Session) readerClose(conn net.Conn) {
+	conn.Close()
+	sess.State.Mu.Lock()
+	if sess.Network.Conn == conn {
+		sess.State.Connected = false
+	}
+
+	sess.State.Mu.Unlock()
+	sess.Reader.readerMu.Unlock()
+}
+
 func (sess *Session) StartReader() {
 	if !sess.IsConnected() {
 		return
 	}
-	defer sess.Close()
 
+	sess.Reader.readerMu.Lock()
+	conn := sess.Network.Conn
+	defer sess.readerClose(conn)
+
+	reader := sess.Network.ConnReader
 	for {
-		t, err := sess.ConnReader.Peek(1)
+		t, err := reader.Peek(1)
 		if err != nil {
 			return
 		}
@@ -97,7 +114,7 @@ func (sess *Session) StartReader() {
 		case proto.TypeSDF:
 			{
 				// [type:1][data length:4][data:n]
-				header, err := sess.ConnReader.Peek(5)
+				header, err := reader.Peek(5)
 				if err != nil {
 					return
 				}
@@ -108,7 +125,7 @@ func (sess *Session) StartReader() {
 				}
 
 				buf := make([]byte, 5+length)
-				_, err = io.ReadFull(sess.ConnReader, buf)
+				_, err = io.ReadFull(reader, buf)
 				if err != nil {
 					return
 				}
@@ -130,13 +147,17 @@ func (sess *Session) StartReader() {
 					}
 				}
 
-				sess.writeReadBuf(pkt.Data)
+				if sess.isHandshake() {
+					sess.writeHandshakeBuf(pkt.Data)
+				} else {
+					sess.writeReadBuf(pkt.Data)
+				}
 			}
 
 		case proto.TypeDRCF:
 			{
 				buf := make([]byte, 33+16)
-				_, err = io.ReadFull(sess.ConnReader, buf)
+				_, err = io.ReadFull(reader, buf)
 				if err != nil {
 					return
 				}
@@ -165,7 +186,7 @@ func (sess *Session) StartReader() {
 				}
 
 				buf := make([]byte, 49)
-				_, err = io.ReadFull(sess.ConnReader, buf)
+				_, err = io.ReadFull(reader, buf)
 				if err != nil {
 					return
 				}
@@ -226,9 +247,39 @@ func (sess *Session) Read(n int) ([]byte, error) {
 	return buf, nil
 }
 
-func (sess *Session) Send(data []byte) error {
-	sess.SendState.sendMu.Lock()
-	defer sess.SendState.sendMu.Unlock()
+func (sess *Session) HandshakeReadAvailable() int {
+	sess.Reader.mu.Lock()
+	defer sess.Reader.mu.Unlock()
+
+	return sess.Reader.handshakeBuffer.Len()
+}
+
+func (sess *Session) HandshakeRead(n int) ([]byte, error) {
+	if n < 0 {
+		return nil, errors.New("invalid length")
+	}
+
+	sess.Reader.mu.Lock()
+	defer sess.Reader.mu.Unlock()
+
+	if !sess.IsConnected() && sess.Reader.handshakeBuffer.Len() <= 0 {
+		return nil, errors.New("not connected and no data")
+	} else if sess.Reader.handshakeBuffer.Len() < n {
+		return nil, fmt.Errorf("max length is %d", sess.Reader.handshakeBuffer.Len())
+	}
+
+	buf := make([]byte, n)
+	sess.Reader.handshakeBuffer.Read(buf)
+
+	return buf, nil
+}
+
+func (sess *Session) send(data []byte) error {
+	// sess.SendState.sendMu가 걸려있는지 확인
+	if sess.SendState.sendMu.TryLock() {
+		sess.SendState.sendMu.Unlock()
+		return errors.New("mutex error")
+	}
 
 	if !sess.IsConnected() {
 		return errors.New("not connected")
@@ -238,7 +289,7 @@ func (sess *Session) Send(data []byte) error {
 
 	err := sess.sendSDF(data)
 	if err != nil {
-		sess.Close()
+		sess.CloseTransport()
 		return fmt.Errorf("send sdf error: %w", err)
 	}
 
@@ -255,6 +306,21 @@ func (sess *Session) Send(data []byte) error {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	sess.Close()
+	sess.CloseTransport()
 	return errors.New("timeout")
+}
+
+func (sess *Session) Send(data []byte) error {
+	sess.State.RestoreMu.Lock()
+	sess.SendState.sendMu.Lock()
+	defer sess.State.RestoreMu.Unlock()
+	defer sess.SendState.sendMu.Unlock()
+	return sess.send(data)
+}
+
+func (sess *Session) HandshakeSend(data []byte) error {
+	sess.SendState.sendMu.Lock()
+	defer sess.SendState.sendMu.Unlock()
+
+	return sess.send(data)
 }

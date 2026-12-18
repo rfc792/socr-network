@@ -38,6 +38,16 @@ func (pkt *Packet) buildRSTRK() ([]byte, error) {
 	return buf, nil
 }
 
+// [type:1][id:64][signature:64]
+// offsets: 0~1, 1~65, 65~129
+func (pkt *Packet) buildRSTRQ() ([]byte, error) {
+	buf := make([]byte, 129)
+	buf[0] = pkt.Type
+	copy(buf[1:65], pkt.ID[:])
+	copy(buf[65:129], pkt.Signature[:])
+	return buf, nil
+}
+
 func (pkt *Packet) Build() ([]byte, error) {
 	switch pkt.Type {
 	case TypeIF:
@@ -48,6 +58,8 @@ func (pkt *Packet) Build() ([]byte, error) {
 		return pkt.buildDRCF()
 	case TypeRSTRK:
 		return pkt.buildRSTRK()
+	case TypeRSTRQ:
+		return pkt.buildRSTRQ()
 	}
 
 	return nil, fmt.Errorf("unknown type: %d", pkt.Type)

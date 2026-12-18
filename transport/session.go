@@ -18,11 +18,14 @@ type DRCFState struct {
 }
 
 type State struct {
-	Mu sync.Mutex // State 구조체 필드를 보호
+	Mu        sync.Mutex // State 구조체 필드를 보호
+	RestoreMu sync.Mutex // 복구중에 Send를 사용하지 못하도록 보호
 
+	ID      [64]byte
 	Created time.Time
 
-	Connected     bool
+	Connected     bool // 현재 transport가 정상 연결 되었는지
+	Handler       bool // session handler가 정상 실행중인지
 	Handshake     bool
 	ReceivedRSTRK bool
 
@@ -32,20 +35,26 @@ type State struct {
 type SendState struct {
 	sendMu   sync.Mutex // SDF 패킷의 송신과 DRCF 패킷의 수신 동시 수행 보호
 	cryptoMu sync.Mutex // 암호화 상태와 동시 쓰기 보호
-	SCS      *noise.CipherState
+
+	SCS *noise.CipherState
 }
 
 type Reader struct {
-	mu     sync.Mutex   // 버퍼의 동시 읽기 및 쓰기를 보호
-	buffer bytes.Buffer // 수신한 SDF 패킷의 데이터를 스트림으로 저장하는 버퍼
+	mu              sync.Mutex   // 버퍼의 동시 읽기 및 쓰기를 보호
+	readerMu        sync.Mutex   // Reader가 동시에 실행되는것을 방지
+	buffer          bytes.Buffer // 수신한 SDF 패킷의 데이터를 스트림으로 저장하는 버퍼
+	handshakeBuffer bytes.Buffer // nosise protocol handshake 과정에서 사용되는 패킷을 저장하는 버퍼
+}
+
+type Network struct {
+	Conn       net.Conn
+	ConnReader *bufio.Reader
 }
 
 type Session struct {
-	Conn       net.Conn
-	ConnReader *bufio.Reader
-
 	State     State
 	Reader    Reader
+	Network   Network
 	SendState SendState
 
 	RestorePubKey  [32]byte
@@ -73,13 +82,29 @@ func (sess *Session) IsConnected() bool {
 	return sess.State.Connected
 }
 
-// close connection
+// 핸들러가 종료 될때 쓰는 함수
 func (sess *Session) Close() {
 	sess.State.Mu.Lock()
 	defer sess.State.Mu.Unlock()
 
+	sess.State.Handler = false
 	sess.State.Connected = false
-	sess.Conn.Close()
+	sess.Network.Conn.Close()
+}
+
+// 핸들러 종료 없이 세션을 종료 시킬때 사용되는 함수
+func (sess *Session) CloseTransport() {
+	sess.State.Mu.Lock()
+	defer sess.State.Mu.Unlock()
+	sess.State.Connected = false
+	sess.Network.Conn.Close()
+}
+
+func (sess *Session) writeHandshakeBuf(data []byte) {
+	sess.Reader.mu.Lock()
+	defer sess.Reader.mu.Unlock()
+
+	sess.Reader.handshakeBuffer.Write(data)
 }
 
 func (sess *Session) writeReadBuf(data []byte) {
@@ -143,6 +168,7 @@ func NewSession(id [64]byte) bool {
 	if sessions[id] == nil {
 		sessions[id] = &Session{
 			State: State{
+				ID:        id,
 				Created:   time.Now(),
 				Connected: false,
 			},

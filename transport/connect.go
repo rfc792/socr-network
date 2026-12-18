@@ -23,6 +23,9 @@ type Config struct {
 }
 
 func (cfg *Config) handshake(sess *Session) error {
+	sess.SendState.sendMu.Lock()
+	defer sess.SendState.sendMu.Unlock()
+
 	client, err := noise.NewHandshakeState(noise.Config{
 		CipherSuite: noise.NewCipherSuite(
 			noise.DH25519,
@@ -42,7 +45,7 @@ func (cfg *Config) handshake(sess *Session) error {
 		return fmt.Errorf("make handshake error: %w", err)
 	}
 
-	err = sess.Send(data)
+	err = sess.send(data)
 	if err != nil {
 		return fmt.Errorf("send handshake error: %w", err)
 	}
@@ -50,7 +53,7 @@ func (cfg *Config) handshake(sess *Session) error {
 	n := 0
 	start := time.Now()
 	for time.Now().Before(start.Add(5 * time.Second)) {
-		n = sess.ReadAvailable()
+		n = sess.HandshakeReadAvailable()
 		if n == 0 {
 			time.Sleep(10 * time.Millisecond)
 			continue
@@ -63,7 +66,7 @@ func (cfg *Config) handshake(sess *Session) error {
 		return errors.New("timeout")
 	}
 
-	data2, err := sess.Read(n)
+	data2, err := sess.HandshakeRead(n)
 	if err != nil {
 		return fmt.Errorf("read error: %w", err)
 	}
@@ -114,7 +117,7 @@ func (sess *Session) doRSTRK() error {
 	}
 
 	sess.waitDRCF(sha256.Sum256(sess.RestorePubKey[:]))
-	err = utils.WriteAll(sess.Conn, buf)
+	err = utils.WriteAll(sess.Network.Conn, buf)
 	if err != nil {
 		return fmt.Errorf("write error: %w", err)
 	}
@@ -159,9 +162,12 @@ func (cfg *Config) Connect() (*Session, error) {
 	}
 
 	sess := &Session{
-		Conn:       conn,
-		ConnReader: bufio.NewReader(conn),
+		Network: Network{
+			Conn:       conn,
+			ConnReader: bufio.NewReader(conn),
+		},
 		State: State{
+			ID:        cfg.ID,
 			Connected: true,
 			Handshake: true,
 		},
@@ -171,13 +177,13 @@ func (cfg *Config) Connect() (*Session, error) {
 	err = cfg.handshake(sess)
 	if err != nil {
 		//fmt.Printf("(-) handshake error: %s\n", err.Error())
-		sess.Close()
+		sess.CloseTransport()
 		return nil, fmt.Errorf("handshake error: %w", err)
 	}
 
 	err = sess.doRSTRK()
 	if err != nil {
-		sess.Close()
+		sess.CloseTransport()
 		return nil, fmt.Errorf("do rstrk error: %w", err)
 	}
 

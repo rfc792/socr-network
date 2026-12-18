@@ -5,6 +5,7 @@ const (
 	TypeSDF   = 0x01
 	TypeDRCF  = 0x02
 	TypeRSTRK = 0x03
+	TypeRSTRQ = 0x04
 )
 
 type Packet struct {
@@ -14,4 +15,5 @@ type Packet struct {
 	Data       []byte
 	Hash       []byte   // SHA-256 hash
 	RestoreKey [48]byte // encrypted restore key
+	Signature  [64]byte // id's ed25519 signature for restore packet
 }
