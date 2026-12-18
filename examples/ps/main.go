@@ -56,6 +56,7 @@ func handler(sess *transport.Session) {
 	}
 
 	sess.Send([]byte("i am good, thank you!"))
+	select {}
 }
 
 func main() {

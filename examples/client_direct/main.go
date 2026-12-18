@@ -63,13 +63,6 @@ func sessionHandler(sess *transport.Session) {
 			continue
 		}
 
-		data, err := sess.Read(n)
-		if err != nil {
-			fmt.Printf("read error: %s\n", err.Error())
-			return
-		}
-
-		fmt.Println(string(data))
 		break
 	}
 }
@@ -128,4 +121,19 @@ func main() {
 	/*if err == nil {
 		cancel()
 	}*/
+
+	err = sess.ChangeS(cCfg, "127.0.0.1", 8080)
+	if err != nil {
+		fmt.Printf("change S error: %s\n", err.Error())
+		return
+	}
+
+	data, err := sess.Read(sess.ReadAvailable())
+	if err != nil {
+		fmt.Printf("read error: %s\n", err.Error())
+		return
+	}
+
+	fmt.Println(string(data))
+	sess.Close()
 }
