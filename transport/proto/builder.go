@@ -38,13 +38,14 @@ func (pkt *Packet) buildRSTRK() ([]byte, error) {
 	return buf, nil
 }
 
-// [type:1][id:64][signature:64]
-// offsets: 0~1, 1~65, 65~129
+// [type:1][id:64][timestamp:64][signature:64]
+// offsets: 0~1, 1~65, 65~129, 129~193
 func (pkt *Packet) buildRSTRQ() ([]byte, error) {
-	buf := make([]byte, 129)
+	buf := make([]byte, 193)
 	buf[0] = pkt.Type
 	copy(buf[1:65], pkt.ID[:])
-	copy(buf[65:129], pkt.Signature[:])
+	binary.BigEndian.PutUint64(buf[65:129], pkt.TimeStamp)
+	copy(buf[129:193], pkt.Signature[:])
 	return buf, nil
 }
 

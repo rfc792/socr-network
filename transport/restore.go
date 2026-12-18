@@ -3,6 +3,7 @@ package transport
 import (
 	"bufio"
 	"crypto/ed25519"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
@@ -24,8 +25,19 @@ func RestoreSession(conn net.Conn, reader *bufio.Reader, pkt *proto.Packet) (*Se
 		return nil, errors.New("not found")
 	}
 
-	if !ed25519.Verify(sess.RestorePubKey[:], pkt.ID[:], pkt.Signature[:]) {
+	// [id:64][timestamp:64]
+	buf := make([]byte, 128)
+	copy(buf[:64], pkt.ID[:])
+	binary.BigEndian.PutUint64(buf[64:128], pkt.TimeStamp)
+
+	if !ed25519.Verify(sess.RestorePubKey[:], buf, pkt.Signature[:]) {
 		return nil, fmt.Errorf("invalid signature")
+	}
+
+	// timestamp를 확인
+	diff := time.Since(time.Unix(int64(pkt.TimeStamp), 0).UTC())
+	if diff > 5*time.Second || diff < -5*time.Second {
+		return nil, fmt.Errorf("invalid timestamp: %d", pkt.TimeStamp)
 	}
 
 	sess.State.RestoreMu.Lock()
@@ -66,11 +78,16 @@ func (sess *Session) ChangeS(cfg *Config, addr string, port uint16) error {
 
 	// rstrq 패킷을 구성하고 전송
 	pkt := &proto.Packet{
-		Type: proto.TypeRSTRQ,
-		ID:   sess.State.ID,
+		Type:      proto.TypeRSTRQ,
+		ID:        sess.State.ID,
+		TimeStamp: uint64(time.Now().UTC().Unix()),
 	}
 
-	copy(pkt.Signature[:], ed25519.Sign(sess.RestorePrivKey[:], pkt.ID[:]))
+	// [id:64][timestamp:64]
+	buf := make([]byte, 128)
+	copy(buf[:64], pkt.ID[:])
+	binary.BigEndian.PutUint64(buf[64:128], pkt.TimeStamp)
+	copy(pkt.Signature[:], ed25519.Sign(sess.RestorePrivKey[:], buf))
 
 	rstrq, err := pkt.Build()
 	if err != nil {

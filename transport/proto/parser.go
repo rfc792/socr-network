@@ -3,6 +3,7 @@ package proto
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 )
 
 // [type:1][id:64]
@@ -64,19 +65,22 @@ func parseRSTRK(buf []byte) (*Packet, error) {
 	return pkt, nil
 }
 
-// [type:1][id:64][signature:64]
-// offsets: 0~1, 1~65, 65~129
-// TODO: replay 공격 방지를 위해 timestamp를 넣어야함!!!!!
+// [type:1][id:64][timestamp:64][signature:64]
+// offsets: 0~1, 1~65, 65~129, 129~193
 func parseRSTRQ(buf []byte) (*Packet, error) {
-	if len(buf) != 129 {
-		return nil, fmt.Errorf("invalid packet size: %d/129", len(buf))
+	if len(buf) != 193 {
+		return nil, fmt.Errorf("invalid packet size: %d/193", len(buf))
 	}
 
 	pkt := &Packet{
 		Type: buf[0],
 	}
 	copy(pkt.ID[:], buf[1:65])
-	copy(pkt.Signature[:], buf[65:129])
+	copy(pkt.Signature[:], buf[129:193])
+	pkt.TimeStamp = binary.BigEndian.Uint64(buf[65:129])
+	if pkt.TimeStamp > math.MaxInt64 {
+		return nil, fmt.Errorf("invalid timestamp: %d/%d", pkt.TimeStamp, math.MaxInt64)
+	}
 
 	return pkt, nil
 }

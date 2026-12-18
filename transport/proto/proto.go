@@ -16,4 +16,5 @@ type Packet struct {
 	Hash       []byte   // SHA-256 hash
 	RestoreKey [48]byte // encrypted restore key
 	Signature  [64]byte // id's ed25519 signature for restore packet
+	TimeStamp  uint64   // UTC timestamp
 }
