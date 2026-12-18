@@ -25,10 +25,10 @@ func RestoreSession(conn net.Conn, reader *bufio.Reader, pkt *proto.Packet) (*Se
 		return nil, errors.New("not found")
 	}
 
-	// [id:64][timestamp:64]
-	buf := make([]byte, 128)
+	// [id:64][timestamp:8]
+	buf := make([]byte, 72)
 	copy(buf[:64], pkt.ID[:])
-	binary.BigEndian.PutUint64(buf[64:128], pkt.TimeStamp)
+	binary.BigEndian.PutUint64(buf[64:72], pkt.TimeStamp)
 
 	if !ed25519.Verify(sess.RestorePubKey[:], buf, pkt.Signature[:]) {
 		return nil, fmt.Errorf("invalid signature")
@@ -83,10 +83,10 @@ func (sess *Session) ChangeS(cfg *Config, addr string, port uint16) error {
 		TimeStamp: uint64(time.Now().UTC().Unix()),
 	}
 
-	// [id:64][timestamp:64]
-	buf := make([]byte, 128)
+	// [id:64][timestamp:8]
+	buf := make([]byte, 72)
 	copy(buf[:64], pkt.ID[:])
-	binary.BigEndian.PutUint64(buf[64:128], pkt.TimeStamp)
+	binary.BigEndian.PutUint64(buf[64:72], pkt.TimeStamp)
 	copy(pkt.Signature[:], ed25519.Sign(sess.RestorePrivKey[:], buf))
 
 	rstrq, err := pkt.Build()

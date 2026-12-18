@@ -313,7 +313,7 @@ func (sess *Session) send(data []byte) error {
 func (sess *Session) Send(data []byte) error {
 	// 세션 복구중인지 확인후 복구중이라면 대기
 	sess.State.RestoreMu.Lock()
-	sess.State.RestoreMu.Unlock()
+	defer sess.State.RestoreMu.Unlock()
 
 	sess.SendState.sendMu.Lock()
 	defer sess.SendState.sendMu.Unlock()
