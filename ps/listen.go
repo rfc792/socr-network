@@ -130,7 +130,7 @@ func (cfg *Config) newConnection(conn net.Conn) {
 	}
 
 	if t[0] == proto.TypeRSTRQ {
-		buf := make([]byte, 129)
+		buf := make([]byte, 137)
 		_, err = io.ReadFull(reader, buf)
 		if err != nil {
 			conn.Close()
