@@ -11,18 +11,13 @@ import (
 	"github.com/flynn/noise"
 )
 
-type DRCFState struct {
-	Waiting  bool     // DRCF를 대기중인지 나타내는 필드
-	Received bool     // 예상한 해시 값을 받았는지 나타내는 필드
-	DataHash [32]byte // 예상한 SHA-256 해시 값
-}
-
 type State struct {
 	Mu        sync.Mutex // State 구조체 필드를 보호
 	RestoreMu sync.Mutex // 복구중에 Send를 사용하지 못하도록 보호
 
-	ID      [64]byte
-	Created time.Time
+	ID        [64]byte
+	Created   time.Time
+	LastRSTRK time.Time // 마지막으로 받은 RSTRK 패킷의 timestamp
 
 	Connected     bool // 현재 transport가 정상 연결 되었는지
 	Handler       bool // session handler가 정상 실행중인지
@@ -30,6 +25,12 @@ type State struct {
 	ReceivedRSTRK bool
 
 	DRCF DRCFState
+}
+
+type DRCFState struct {
+	Waiting  bool     // DRCF를 대기중인지 나타내는 필드
+	Received bool     // 예상한 해시 값을 받았는지 나타내는 필드
+	DataHash [32]byte // 예상한 SHA-256 해시 값
 }
 
 type SendState struct {

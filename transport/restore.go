@@ -35,10 +35,25 @@ func RestoreSession(conn net.Conn, reader *bufio.Reader, pkt *proto.Packet) (*Se
 	}
 
 	// timestamp를 확인
-	diff := time.Since(time.Unix(int64(pkt.TimeStamp), 0).UTC())
+	timestamp := time.Unix(int64(pkt.TimeStamp), 0).UTC()
+	diff := time.Since(timestamp)
 	if diff > 5*time.Second || diff < -5*time.Second {
 		return nil, fmt.Errorf("invalid timestamp: %d", pkt.TimeStamp)
 	}
+
+	// replay 방지
+	sess.State.Mu.Lock()
+	// RSTRK 패킷을 받은적이 있음
+	if !sess.State.LastRSTRK.IsZero() {
+		diff := timestamp.Sub(sess.State.LastRSTRK)
+		if diff < 5*time.Second && diff > -5*time.Second {
+			sess.State.Mu.Unlock()
+			return nil, fmt.Errorf("detected invalid rstrk packeet: %d", pkt.TimeStamp)
+		}
+	}
+
+	sess.State.LastRSTRK = timestamp
+	sess.State.Mu.Unlock()
 
 	sess.State.RestoreMu.Lock()
 	sess.CloseTransport()
