@@ -90,13 +90,46 @@ func (cfg *Config) handshake(sess *transport.Session) error {
 	return nil
 }
 
-func (cfg *Config) handler(sess *transport.Session) {
+func handleRSTRV(sess *transport.Session) error {
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		n := sess.ReadAvailable()
+		if n != 128 {
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+
+		buf, err := sess.Read(n)
+		if err != nil {
+			return fmt.Errorf("raed error: %w", err)
+		}
+
+		// offsets: 0 ~ 64, 64 ~ 128
+		if !ed25519.Verify(sess.RestorePubKey[:], buf[0:64], buf[64:128]) {
+			return fmt.Errorf("invalid signature")
+		}
+
+		break
+	}
+
+	return nil
+}
+
+func (cfg *Config) handler(sess *transport.Session, restore bool) {
 	go sess.StartReader()
 	err := cfg.handshake(sess)
 	if err != nil {
 		//fmt.Printf("(-) handshake error: %s\n", err.Error())
 		sess.CloseTransport()
 		return
+	}
+
+	if restore {
+		err = handleRSTRV(sess)
+		if err != nil {
+			sess.CloseTransport()
+			return
+		}
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
@@ -150,7 +183,7 @@ func (cfg *Config) newConnection(conn net.Conn) {
 			return
 		}
 
-		cfg.handler(sess)
+		cfg.handler(sess, true)
 		sess.State.RestoreMu.Unlock()
 		return
 	} else if t[0] != proto.TypeIF {
@@ -201,7 +234,7 @@ func (cfg *Config) newConnection(conn net.Conn) {
 	sess.State.ReceivedRSTRK = false
 	sess.State.Mu.Unlock()
 
-	cfg.handler(sess)
+	cfg.handler(sess, false)
 }
 
 func (cfg *Config) listen() error {
