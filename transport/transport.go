@@ -119,8 +119,13 @@ func (sess *Session) StartReader() {
 					return
 				}
 
+				isHandshake := sess.isHandshake()
 				length := binary.BigEndian.Uint32(header[1:])
-				if length > maxDataLength {
+				if isHandshake && length > maxDataLength {
+					return
+				} else if !isHandshake && length <= 16 {
+					return
+				} else if !isHandshake && length-16 > maxDataLength {
 					return
 				}
 
@@ -135,7 +140,7 @@ func (sess *Session) StartReader() {
 					return
 				}
 
-				if !sess.isHandshake() {
+				if !isHandshake {
 					pkt.Data, err = sess.RCS.Decrypt(nil, nil, pkt.Data)
 					if err != nil {
 						return
@@ -150,12 +155,12 @@ func (sess *Session) StartReader() {
 					}
 				}
 
-				if sess.isHandshake() {
-					sess.writeHandshakeBuf(pkt.Data)
+				if isHandshake {
+					sess.writeBuffer(&sess.Reader.handshakeBuffer, pkt.Data)
 				} else if sess.waitingRSTRV() {
-					sess.writeRSTRVBuffer(pkt.Data)
+					sess.writeBuffer(&sess.Reader.rstrvBuffer, pkt.Data)
 				} else {
-					sess.writeReadBuf(pkt.Data)
+					sess.writeBuffer(&sess.Reader.buffer, pkt.Data)
 				}
 			}
 

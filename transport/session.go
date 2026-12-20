@@ -79,13 +79,6 @@ func (sess *Session) waitingRSTRV() bool {
 	return sess.State.WaitingRSTRV
 }
 
-func (sess *Session) writeRSTRVBuffer(data []byte) {
-	sess.Reader.mu.Lock()
-	defer sess.Reader.mu.Unlock()
-
-	sess.Reader.rstrvBuffer.Write(data)
-}
-
 func (sess *Session) ReceivedRSTRK() bool {
 	sess.State.Mu.Lock()
 	defer sess.State.Mu.Unlock()
@@ -93,11 +86,40 @@ func (sess *Session) ReceivedRSTRK() bool {
 	return sess.State.ReceivedRSTRK
 }
 
+func (sess *Session) writeBuffer(buffer *bytes.Buffer, data []byte) {
+	sess.Reader.mu.Lock()
+	defer sess.Reader.mu.Unlock()
+	buffer.Write(data)
+}
+
 func (sess *Session) IsConnected() bool {
 	sess.State.Mu.Lock()
 	defer sess.State.Mu.Unlock()
 
 	return sess.State.Connected
+}
+
+func (sess *Session) isHandshake() bool {
+	sess.State.Mu.Lock()
+	defer sess.State.Mu.Unlock()
+
+	return sess.State.Handshake
+}
+
+func (sess *Session) checkDRCF() bool {
+	sess.State.Mu.Lock()
+	defer sess.State.Mu.Unlock()
+
+	return sess.State.DRCF.Received
+}
+
+func (sess *Session) waitDRCF(hash [32]byte) {
+	sess.State.Mu.Lock()
+	defer sess.State.Mu.Unlock()
+
+	sess.State.DRCF.Waiting = true
+	sess.State.DRCF.DataHash = hash
+	sess.State.DRCF.Received = false
 }
 
 // 핸들러가 종료 될때 쓰는 함수
@@ -116,36 +138,6 @@ func (sess *Session) CloseTransport() {
 	defer sess.State.Mu.Unlock()
 	sess.State.Connected = false
 	sess.Network.Conn.Close()
-}
-
-func (sess *Session) writeHandshakeBuf(data []byte) {
-	sess.Reader.mu.Lock()
-	defer sess.Reader.mu.Unlock()
-
-	sess.Reader.handshakeBuffer.Write(data)
-}
-
-func (sess *Session) writeReadBuf(data []byte) {
-	sess.Reader.mu.Lock()
-	defer sess.Reader.mu.Unlock()
-
-	sess.Reader.buffer.Write(data)
-}
-
-func (sess *Session) checkDRCF() bool {
-	sess.State.Mu.Lock()
-	defer sess.State.Mu.Unlock()
-
-	return sess.State.DRCF.Received
-}
-
-func (sess *Session) waitDRCF(hash [32]byte) {
-	sess.State.Mu.Lock()
-	defer sess.State.Mu.Unlock()
-
-	sess.State.DRCF.Waiting = true
-	sess.State.DRCF.DataHash = hash
-	sess.State.DRCF.Received = false
 }
 
 func (sess *Session) receivedHash(hash [32]byte) error {
@@ -170,13 +162,6 @@ func (sess *Session) receivedHash(hash [32]byte) error {
 	sess.State.DRCF.Received = true
 
 	return nil
-}
-
-func (sess *Session) isHandshake() bool {
-	sess.State.Mu.Lock()
-	defer sess.State.Mu.Unlock()
-
-	return sess.State.Handshake
 }
 
 func NewSession(id [64]byte) bool {
