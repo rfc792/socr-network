@@ -23,6 +23,7 @@ type State struct {
 	Handler       bool // session handler가 정상 실행중인지
 	Handshake     bool
 	ReceivedRSTRK bool
+	WaitingRSTRV  bool
 
 	DRCF DRCFState
 }
@@ -41,10 +42,12 @@ type SendState struct {
 }
 
 type Reader struct {
-	mu              sync.Mutex   // 버퍼의 동시 읽기 및 쓰기를 보호
-	readerMu        sync.Mutex   // Reader가 동시에 실행되는것을 방지
+	mu       sync.Mutex // 버퍼의 동시 읽기 및 쓰기를 보호
+	readerMu sync.Mutex // Reader가 동시에 실행되는것을 방지
+
 	buffer          bytes.Buffer // 수신한 SDF 패킷의 데이터를 스트림으로 저장하는 버퍼
 	handshakeBuffer bytes.Buffer // nosise protocol handshake 과정에서 사용되는 패킷을 저장하는 버퍼
+	rstrvBuffer     bytes.Buffer // rstrv 패킷을 저장하는 버퍼
 }
 
 type Network struct {
@@ -68,6 +71,20 @@ var (
 	sessMu   = sync.Mutex{}
 	sessions = make(map[[64]byte]*Session)
 )
+
+func (sess *Session) waitingRSTRV() bool {
+	sess.State.Mu.Lock()
+	defer sess.State.Mu.Unlock()
+
+	return sess.State.WaitingRSTRV
+}
+
+func (sess *Session) writeRSTRVBuffer(data []byte) {
+	sess.Reader.mu.Lock()
+	defer sess.Reader.mu.Unlock()
+
+	sess.Reader.rstrvBuffer.Write(data)
+}
 
 func (sess *Session) ReceivedRSTRK() bool {
 	sess.State.Mu.Lock()

@@ -66,6 +66,7 @@ func RestoreSession(conn net.Conn, reader *bufio.Reader, pkt *proto.Packet) (*Se
 	sess.Network.ConnReader = reader
 
 	sess.Reader.mu.Lock()
+	sess.Reader.rstrvBuffer.Reset()
 	sess.Reader.handshakeBuffer.Reset()
 	sess.Reader.mu.Unlock()
 
@@ -76,6 +77,7 @@ func RestoreSession(conn net.Conn, reader *bufio.Reader, pkt *proto.Packet) (*Se
 	sess.State.Connected = true
 	sess.State.Handshake = true
 	sess.State.ReceivedRSTRK = true
+	sess.State.WaitingRSTRV = true
 	sess.State.DRCF = DRCFState{}
 	sess.State.Mu.Unlock()
 

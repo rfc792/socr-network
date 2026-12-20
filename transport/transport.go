@@ -141,14 +141,19 @@ func (sess *Session) StartReader() {
 						return
 					}
 
-					err = sess.SendDRCF(sha256.Sum256(pkt.Data))
-					if err != nil {
-						return
+					// rstrv의 경우 waitingRSTRV 상태 변경후 직접 drcf를 보내야함
+					if !sess.waitingRSTRV() {
+						err = sess.SendDRCF(sha256.Sum256(pkt.Data))
+						if err != nil {
+							return
+						}
 					}
 				}
 
 				if sess.isHandshake() {
 					sess.writeHandshakeBuf(pkt.Data)
+				} else if sess.waitingRSTRV() {
+					sess.writeRSTRVBuffer(pkt.Data)
 				} else {
 					sess.writeReadBuf(pkt.Data)
 				}
@@ -270,6 +275,33 @@ func (sess *Session) HandshakeRead(n int) ([]byte, error) {
 
 	buf := make([]byte, n)
 	sess.Reader.handshakeBuffer.Read(buf)
+
+	return buf, nil
+}
+
+func (sess *Session) RSTRVReadAvailable() int {
+	sess.Reader.mu.Lock()
+	defer sess.Reader.mu.Unlock()
+
+	return sess.Reader.rstrvBuffer.Len()
+}
+
+func (sess *Session) RSTRVRead(n int) ([]byte, error) {
+	if n < 0 {
+		return nil, errors.New("invalid length")
+	}
+
+	sess.Reader.mu.Lock()
+	defer sess.Reader.mu.Unlock()
+
+	if !sess.IsConnected() && sess.Reader.rstrvBuffer.Len() <= 0 {
+		return nil, errors.New("not connected and no data")
+	} else if sess.Reader.rstrvBuffer.Len() < n {
+		return nil, fmt.Errorf("max length is %d", sess.Reader.rstrvBuffer.Len())
+	}
+
+	buf := make([]byte, n)
+	sess.Reader.rstrvBuffer.Read(buf)
 
 	return buf, nil
 }

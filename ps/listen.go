@@ -93,13 +93,13 @@ func (cfg *Config) handshake(sess *transport.Session) error {
 func handleRSTRV(sess *transport.Session) error {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		n := sess.ReadAvailable()
+		n := sess.RSTRVReadAvailable()
 		if n != 128 {
 			time.Sleep(10 * time.Millisecond)
 			continue
 		}
 
-		buf, err := sess.Read(n)
+		buf, err := sess.RSTRVRead(n)
 		if err != nil {
 			return fmt.Errorf("raed error: %w", err)
 		}
@@ -109,10 +109,19 @@ func handleRSTRV(sess *transport.Session) error {
 			return fmt.Errorf("invalid signature")
 		}
 
-		break
+		sess.State.Mu.Lock()
+		sess.State.WaitingRSTRV = false
+		sess.State.Mu.Unlock()
+
+		err = sess.SendDRCF(sha256.Sum256(buf))
+		if err != nil {
+			return fmt.Errorf("send drcf error: %w", err)
+		}
+
+		return nil
 	}
 
-	return nil
+	return errors.New("timeout")
 }
 
 func (cfg *Config) handler(sess *transport.Session, restore bool) {
