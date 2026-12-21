@@ -84,21 +84,6 @@ func RestoreSession(conn net.Conn, reader *bufio.Reader, pkt *proto.Packet) (*Se
 	return sess, nil
 }
 
-// SDF data 필드에 암호화해서 [id:64][signature:64] 형식으로 전송
-// offsets: 0 ~ 64, 64 ~ 128
-func (sess *Session) sendRSTRV() error {
-	buf := make([]byte, 128)
-	copy(buf[0:64], sess.State.ID[:])
-	copy(buf[64:128], ed25519.Sign(sess.RestorePrivKey[:], buf[0:64]))
-
-	err := sess.HandshakeSend(buf)
-	if err != nil {
-		return fmt.Errorf("send error: %w", err)
-	}
-
-	return nil
-}
-
 func (sess *Session) ChangeS(cfg *Config, addr string, port uint16) error {
 	sess.State.RestoreMu.Lock()
 	defer sess.State.RestoreMu.Unlock()

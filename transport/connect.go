@@ -139,7 +139,7 @@ func (sess *Session) doRSTRK() error {
 }
 
 func (cfg *Config) Connect() (*Session, error) {
-	conn, err := net.Dial("tcp", fmt.Sprintf("%s:%d", cfg.Addr, cfg.Port))
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", cfg.Addr, cfg.Port), 5*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("dial error: %w", err)
 	}

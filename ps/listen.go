@@ -82,7 +82,7 @@ func (cfg *Config) handshake(sess *transport.Session) error {
 	sess.RCS = rcs
 	sess.SendState.SCS = scs
 
-	err = sess.HandshakeSend(data2)
+	err = sess.RestoreSend(data2)
 	if err != nil {
 		return fmt.Errorf("send handshake error: %w", err)
 	}
