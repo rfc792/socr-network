@@ -15,9 +15,10 @@ type State struct {
 	Mu        sync.Mutex // State 구조체 필드를 보호
 	RestoreMu sync.Mutex // 복구중에 Send를 사용하지 못하도록 보호
 
-	ID        [64]byte
-	Created   time.Time
-	LastRSTRK time.Time // 마지막으로 받은 RSTRK 패킷의 timestamp
+	ID           [64]byte
+	Created      time.Time
+	Disconnected time.Time
+	LastRSTRK    time.Time // 마지막으로 받은 RSTRK 패킷의 timestamp
 
 	Connected     bool // 현재 transport가 정상 연결 되었는지
 	Handler       bool // session handler가 정상 실행중인지
@@ -129,6 +130,7 @@ func (sess *Session) Close() {
 
 	sess.State.Handler = false
 	sess.State.Connected = false
+	sess.State.Disconnected = time.Now()
 	sess.Network.Conn.Close()
 }
 
@@ -137,6 +139,7 @@ func (sess *Session) CloseTransport() {
 	sess.State.Mu.Lock()
 	defer sess.State.Mu.Unlock()
 	sess.State.Connected = false
+	sess.State.Disconnected = time.Now()
 	sess.Network.Conn.Close()
 }
 
@@ -199,9 +202,19 @@ func MaintainSessions() {
 		sessMu.Lock()
 		for id, sess := range sessions {
 			sess.State.Mu.Lock()
-			// the session timeout is 10 second!
-			if !sess.State.Connected && time.Since(sess.State.Created) >= 10*time.Second {
-				delete(sessions, id)
+			if !sess.State.Connected {
+				if sess.State.Disconnected.IsZero() {
+					// 생성된 뒤 한 번도 연결되지 않은 세션
+					if time.Now().After(sess.State.Created.Add(5 * time.Second)) {
+						delete(sessions, id)
+					}
+				} else {
+					// 세션의 연결이 끊어진지 5초가 지난 경우
+					if time.Now().After(sess.State.Disconnected.Add(5 * time.Second)) {
+						delete(sessions, id)
+					}
+				}
+
 			}
 			sess.State.Mu.Unlock()
 		}

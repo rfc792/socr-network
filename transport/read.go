@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"socr/transport/proto"
+	"time"
 )
 
 func (sess *Session) readerClose(conn net.Conn) {
@@ -16,6 +17,7 @@ func (sess *Session) readerClose(conn net.Conn) {
 	sess.State.Mu.Lock()
 	if sess.Network.Conn == conn {
 		sess.State.Connected = false
+		sess.State.Disconnected = time.Now()
 	}
 
 	sess.State.Mu.Unlock()
