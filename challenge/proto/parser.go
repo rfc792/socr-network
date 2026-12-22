@@ -5,8 +5,20 @@ import (
 	"fmt"
 )
 
-// [magic number:4][type:1][id:64]
+// [magic number:4][type:1][discovery:1][id:64]
 func (pkt *Packet) parseRQF(buf []byte) (*Packet, error) {
+	if len(buf) != 70 {
+		return nil, fmt.Errorf("invalid packet size: %d/70", len(buf))
+	}
+
+	pkt.IsDiscovery = buf[5] != 0
+	copy(pkt.ID[:], buf[6:])
+
+	return pkt, nil
+}
+
+// [magic number:4][type:1][id:64]
+func (pkt *Packet) parseUIF(buf []byte) (*Packet, error) {
 	if len(buf) != 69 {
 		return nil, fmt.Errorf("invalid packet size: %d/69", len(buf))
 	}
@@ -14,11 +26,6 @@ func (pkt *Packet) parseRQF(buf []byte) (*Packet, error) {
 	copy(pkt.ID[:], buf[5:])
 
 	return pkt, nil
-}
-
-// [magic number:4][type:1][id:64]
-func (pkt *Packet) parseUIF(buf []byte) (*Packet, error) {
-	return pkt.parseRQF(buf)
 }
 
 // [magic number:4][type:1][listen port:2][signature:64]

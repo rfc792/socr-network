@@ -11,10 +11,11 @@ import (
 	"time"
 )
 
-func sendRQF(conn net.Conn, id [64]byte) error {
+func sendRQF(conn net.Conn, id [64]byte, discovery bool) error {
 	pkt := &proto.Packet{
-		Type: proto.TypeRQF,
-		ID:   id,
+		Type:        proto.TypeRQF,
+		ID:          id,
+		IsDiscovery: discovery,
 	}
 
 	rqf, err := pkt.Build()
@@ -31,7 +32,7 @@ func sendRQF(conn net.Conn, id [64]byte) error {
 }
 
 // request ps challenge
-func Request(addr string, pubKey ed25519.PublicKey) ([64]byte, uint16, error) {
+func Request(addr string, pubKey ed25519.PublicKey, discovery bool) ([64]byte, uint16, error) {
 	conn, err := net.Dial("udp", fmt.Sprintf("%s:2222", addr))
 	if err != nil {
 		return [64]byte{}, 0, fmt.Errorf("udp dial error: %w", err)
@@ -41,7 +42,7 @@ func Request(addr string, pubKey ed25519.PublicKey) ([64]byte, uint16, error) {
 	id := [64]byte{}
 	for {
 		rand.Read(id[:])
-		err = sendRQF(conn, id)
+		err = sendRQF(conn, id, discovery)
 		if err != nil {
 			return [64]byte{}, 0, fmt.Errorf("send RQF error: %w", err)
 		}

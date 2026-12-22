@@ -116,7 +116,7 @@ func main() {
 		addr := <-ch
 		fmt.Printf("(+) the scanner found S: %s\n", addr)
 
-		id, port, err := challenge.Request(addr, ed25519.PublicKey(pub[:32]))
+		id, port, err := challenge.Request(addr, ed25519.PublicKey(pub[:32]), false)
 		if err != nil {
 			fmt.Printf("(-) challenge request error: %s\n", err.Error())
 			continue

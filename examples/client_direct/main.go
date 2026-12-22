@@ -91,7 +91,7 @@ func main() {
 
 	addr := "127.0.0.1"
 
-	id, port, err := challenge.Request(addr, ed25519.PublicKey(pub[:32]))
+	id, port, err := challenge.Request(addr, ed25519.PublicKey(pub[:32]), false)
 	if err != nil {
 		fmt.Printf("(-) challenge request error: %s\n", err.Error())
 		return

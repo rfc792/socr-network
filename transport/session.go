@@ -164,11 +164,15 @@ func (sess *Session) receivedHash(hash [32]byte) error {
 	return nil
 }
 
-func NewSession(id [64]byte) bool {
+func NewSession(id [64]byte, discovery bool) bool {
 	sessMu.Lock()
 	defer sessMu.Unlock()
 
 	if sessions[id] == nil {
+		if discovery {
+			return true
+		}
+
 		sessions[id] = &Session{
 			State: State{
 				ID:        id,

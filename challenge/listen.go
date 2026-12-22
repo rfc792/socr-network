@@ -20,7 +20,7 @@ func newPacket(conn net.PacketConn, buf []byte, addr net.Addr, port uint16, priv
 	}
 
 	resp := &proto.Packet{}
-	if transport.NewSession(pkt.ID) {
+	if transport.NewSession(pkt.ID, pkt.IsDiscovery) {
 		// [listen port:2][id:64]
 		data := make([]byte, 66)
 		binary.BigEndian.PutUint16(data, port)

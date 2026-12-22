@@ -85,7 +85,7 @@ func (cfg *Config) parseCIDRs() ([]uint32, []uint8, error) {
 }
 
 func newIP(addr string, pubKey ed25519.PublicKey, resultCh chan string) {
-	_, _, err := challenge.Request(addr, pubKey)
+	_, _, err := challenge.Request(addr, pubKey, true)
 	if err != nil {
 		return
 	}
