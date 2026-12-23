@@ -8,10 +8,11 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"socr/challenge"
-	"socr/transport"
-	"socr/transport/proto"
 	"time"
+
+	"github.com/rfc792/socr-network/challenge"
+	"github.com/rfc792/socr-network/transport"
+	"github.com/rfc792/socr-network/transport/proto"
 
 	"github.com/flynn/noise"
 )

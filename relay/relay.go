@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"socr/utils"
 	"time"
+
+	"github.com/rfc792/socr-network/utils"
 )
 
 type Config struct {

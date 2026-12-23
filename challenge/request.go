@@ -6,9 +6,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net"
-	"socr/challenge/proto"
-	"socr/utils"
 	"time"
+
+	"github.com/rfc792/socr-network/challenge/proto"
+
+	"github.com/rfc792/socr-network/utils"
 )
 
 func sendRQF(conn net.Conn, id [64]byte, discovery bool) error {

@@ -8,9 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"socr/transport/proto"
-	"socr/utils"
 	"time"
+
+	"github.com/rfc792/socr-network/transport/proto"
+	"github.com/rfc792/socr-network/utils"
 
 	"github.com/flynn/noise"
 )

@@ -5,9 +5,10 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"socr/transport/proto"
-	"socr/utils"
 	"time"
+
+	"github.com/rfc792/socr-network/transport/proto"
+	"github.com/rfc792/socr-network/utils"
 )
 
 const (

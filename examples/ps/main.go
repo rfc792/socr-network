@@ -24,9 +24,10 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"fmt"
-	"socr/ps"
-	"socr/transport"
 	"time"
+
+	"github.com/rfc792/socr-network/ps"
+	"github.com/rfc792/socr-network/transport"
 )
 
 const (

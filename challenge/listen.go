@@ -5,8 +5,9 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net"
-	"socr/challenge/proto"
-	"socr/transport"
+
+	"github.com/rfc792/socr-network/challenge/proto"
+	"github.com/rfc792/socr-network/transport"
 )
 
 func newPacket(conn net.PacketConn, buf []byte, addr net.Addr, port uint16, privKey ed25519.PrivateKey) error {

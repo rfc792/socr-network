@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"socr/transport/proto"
+	"github.com/rfc792/socr-network/transport/proto"
 	"time"
 )
 

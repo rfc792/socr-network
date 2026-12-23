@@ -10,11 +10,13 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
-	"socr/challenge"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
+
+	"github.com/rfc792/socr-network/challenge"
 
 	"golang.org/x/net/icmp"
 	"golang.org/x/net/ipv4"
@@ -26,7 +28,9 @@ type Config struct {
 	ResultCh chan string
 	PubKey   ed25519.PublicKey
 
-	icmpFilterPID  int
+	muPID         sync.Mutex
+	icmpFilterPID int
+
 	listenerCancel context.CancelFunc
 }
 
@@ -98,12 +102,7 @@ func waitingClose(ctx context.Context, conn *icmp.PacketConn) {
 	conn.Close()
 }
 
-func listenICMP(ctx context.Context, pubKey ed25519.PublicKey, resultCh chan string) error {
-	conn, err := icmp.ListenPacket("ip4:icmp", "0.0.0.0")
-	if err != nil {
-		return fmt.Errorf("listen packet error: %w", err)
-	}
-
+func listenICMP(ctx context.Context, conn *icmp.PacketConn, pubKey ed25519.PublicKey, resultCh chan string) error {
 	go waitingClose(ctx, conn)
 
 	buf := make([]byte, 64)
@@ -135,7 +134,26 @@ func listenICMP(ctx context.Context, pubKey ed25519.PublicKey, resultCh chan str
 	}
 }
 
+func (cfg *Config) IsAlive() bool {
+	cfg.muPID.Lock()
+	defer cfg.muPID.Unlock()
+
+	if cfg.icmpFilterPID <= 0 {
+		return false
+	}
+
+	err := syscall.Kill(cfg.icmpFilterPID, 0)
+	if err == nil {
+		return true
+	}
+
+	return false
+}
+
 func (cfg *Config) Stop() error {
+	cfg.muPID.Lock()
+	defer cfg.muPID.Unlock()
+
 	if cfg.icmpFilterPID <= 0 {
 		return errors.New("icmp filter already killed or invalid pid")
 	}
@@ -158,8 +176,13 @@ func (cfg *Config) Stop() error {
 }
 
 func (cfg *Config) Start() error {
+	cfg.muPID.Lock()
+	defer cfg.muPID.Unlock()
+
 	if cfg.ResultCh == nil {
 		return errors.New("invalid result channel")
+	} else if cfg.icmpFilterPID > 0 {
+		return errors.New("another scanner already running")
 	}
 
 	ips, cidrs, err := cfg.parseCIDRs()
@@ -170,19 +193,22 @@ func (cfg *Config) Start() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	cfg.listenerCancel = cancel
 
-	go listenICMP(ctx, cfg.PubKey, cfg.ResultCh)
+	conn, err := icmp.ListenPacket("ip4:icmp", "0.0.0.0")
+	if err != nil {
+		return fmt.Errorf("listen icmp packet error: %w", err)
+	}
 
-	pid := int(C.init_icmp_filter(
+	go listenICMP(ctx, conn, cfg.PubKey, cfg.ResultCh)
+
+	cfg.icmpFilterPID = int(C.init_icmp_filter(
 		(*C.uint32_t)(unsafe.Pointer(&ips[0])),
 		(*C.uint8_t)(unsafe.Pointer(&cidrs[0])),
 		C.size_t(len(ips)), C.uint(cfg.Delay),
 	))
-	if pid < 0 {
+	if cfg.icmpFilterPID < 0 {
 		cfg.listenerCancel()
 		return errors.New("init icmp filter error")
 	}
-
-	cfg.icmpFilterPID = pid
 
 	return nil
 }
